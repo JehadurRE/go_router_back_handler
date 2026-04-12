@@ -177,7 +177,7 @@ class GoRouterBackHandler {
               ],
             ),
           ),
-          backgroundColor: const Color(0xFF4CAF50).withOpacity(0.9),
+          backgroundColor: const Color(0xFF4CAF50).withValues(alpha: 0.9),
           behavior: SnackBarBehavior.floating,
           margin: const EdgeInsets.only(bottom: 120, left: 32, right: 32),
           shape: RoundedRectangleBorder(
@@ -207,7 +207,7 @@ class GoRouterBackHandler {
         : await showDialog<bool>(
             context: context,
             barrierDismissible: true,
-            barrierColor: Colors.black.withOpacity(0.5),
+            barrierColor: Colors.black.withValues(alpha: 0.5),
             builder: (dialogContext) => DefaultExitDialog(
               title: _config!.exitDialogTitle,
               message: _config!.exitDialogMessage,

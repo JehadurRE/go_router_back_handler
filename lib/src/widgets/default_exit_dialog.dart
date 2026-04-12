@@ -75,7 +75,7 @@ class _DefaultExitDialogState extends State<DefaultExitDialog>
                 borderRadius: BorderRadius.circular(28),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withOpacity(0.15),
+                    color: Colors.black.withValues(alpha: 0.15),
                     blurRadius: 30,
                     offset: const Offset(0, 10),
                   ),
@@ -89,7 +89,7 @@ class _DefaultExitDialogState extends State<DefaultExitDialog>
                     width: 64,
                     height: 64,
                     decoration: BoxDecoration(
-                      color: const Color(0xFFFF9800).withOpacity(0.1),
+                      color: const Color(0xFFFF9800).withValues(alpha: 0.1),
                       shape: BoxShape.circle,
                     ),
                     child: const Icon(
