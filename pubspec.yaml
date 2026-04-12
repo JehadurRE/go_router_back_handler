@@ -1,0 +1,28 @@
+name: go_router_back_handler
+description: A robust back button handler for GoRouter that works on all routes including root routes. Solves the PopScope limitation with native Android integration.
+version: 1.0.0
+homepage: https://github.com/JehadurRE/go_router_back_handler
+repository: https://github.com/JehadurRE/go_router_back_handler
+issue_tracker: https://github.com/JehadurRE/go_router_back_handler/issues
+documentation: https://github.com/JehadurRE/go_router_back_handler#readme
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+  flutter: '>=3.10.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  go_router: ^13.0.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.gorouter.back_handler
+        pluginClass: GoRouterBackHandlerPlugin

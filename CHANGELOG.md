@@ -1,0 +1,44 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.0.0] - 2024-04-12
+
+### Added
+- Initial release of go_router_back_handler
+- Native Android MethodChannel integration for back button handling
+- Smart route detection and parent finding
+- Customizable exit confirmation dialog with modern design
+- Sequential flow support for registration/wizard flows
+- Dynamic route handling for parameterized routes
+- Configurable double-tap to exit pattern
+- Debug mode with detailed logging
+- Custom toast and dialog support
+- Comprehensive documentation and examples
+- Full test coverage
+
+### Features
+- Works on ALL routes including root routes (solves PopScope limitation)
+- Zero configuration with sensible defaults
+- Highly customizable via BackHandlerConfig
+- Production-ready and battle-tested
+- Type-safe API with full Dart type safety
+
+### Documentation
+- Comprehensive README with quick start guide
+- API documentation with examples
+- Troubleshooting guide
+- Contributing guidelines
+- MIT License
+
+## [Unreleased]
+
+### Planned
+- iOS support (future release)
+- Web support (future release)
+- Additional customization options
+- Performance optimizations
+- More example apps
