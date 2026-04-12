@@ -38,7 +38,11 @@ flutter pub get
 
 ## 🚀 Quick Start
 
-### 1. Update MainActivity.kt
+> **⚠️ IMPORTANT**: This package requires native Android code changes. You MUST update your `MainActivity.kt` file for the package to work. Without this step, the back button will not be intercepted.
+
+### 1. Update MainActivity.kt (REQUIRED)
+
+**Location:** `android/app/src/main/kotlin/com/yourcompany/yourapp/MainActivity.kt`
 
 Replace your `MainActivity.kt` with:
 
@@ -266,18 +270,34 @@ On module home routes:
 
 ## 🐛 Troubleshooting
 
-### Back button not working?
+### Back button not working at all?
 
-1. **Hot restart required**: Native code changes need full restart
-2. **Check MainActivity.kt**: Ensure it's properly configured
-3. **Enable debug mode**: Set `debugMode: true` to see logs
-4. **Verify navigator key**: Ensure you're passing the correct key
+**Most common issue:** MainActivity.kt not updated
+
+1. ✅ **Verify MainActivity.kt is updated** with the code from Step 1
+2. ✅ **Check the channel name** is exactly `com.gorouter.back_handler/back_button`
+3. ✅ **Hot restart required**: Native code changes need full app restart (not hot reload)
+4. ✅ **Check package name**: Update `package com.yourcompany.yourapp` to match your app
+5. ✅ **Enable debug mode**: Set `debugMode: true` to see logs
+6. ✅ **Verify navigator key**: Ensure you're passing the correct `rootNavigatorKey`
+
+### Back button works but behavior is wrong?
+
+1. **Check route hierarchy**: Ensure parent routes are correctly defined
+2. **Check root routes**: Verify root routes list includes your exit routes
+3. **Enable debug logs**: Set `debugMode: true` to see navigation decisions
 
 ### Exit dialog not showing?
 
 - Ensure the route is in `rootRoutes` list
 - Check if context has Scaffold ancestor
 - Try custom exit dialog for more control
+
+### App exits immediately without confirmation?
+
+- MainActivity.kt is not properly configured
+- Channel name mismatch between Kotlin and Dart
+- Navigator key not initialized before back button press
 
 ## 🤝 Contributing
 
