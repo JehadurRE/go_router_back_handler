@@ -281,11 +281,11 @@ On module home routes:
 
 ## 🤝 Contributing
 
-Contributions are welcome! Please read our [contributing guide](CONTRIBUTING.md).
+Contributions are welcome! Please read our [contributing guide](https://github.com/JehadurRE/go_router_back_handler/blob/main/CONTRIBUTING.md).
 
 ## 📄 License
 
-MIT License - see [LICENSE](LICENSE) file for details.
+MIT License - see [LICENSE](https://github.com/JehadurRE/go_router_back_handler/blob/main/LICENSE) file for details.
 
 ## 👨‍💻 Author
 
@@ -306,5 +306,5 @@ Full Stack Developer & System Architect | Cloud Connect AI
 ## 📊 Stats
 
 - ⭐ Star this repo if you find it helpful!
-- 🐛 Report issues on [GitHub](https://github.com/yourusername/go_router_back_handler/issues)
+- 🐛 Report issues on [GitHub](https://github.com/JehadurRE/go_router_back_handler/issues)
 - 💡 Feature requests welcome!
