@@ -27,7 +27,7 @@ Add to your `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  go_router_back_handler: ^1.0.0
+  go_router_back_handler: ^1.0.3
 ```
 
 Run:

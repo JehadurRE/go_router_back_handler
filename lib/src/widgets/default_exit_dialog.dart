@@ -1,4 +1,8 @@
 import 'dart:ui';
+// Kept on package:flutter/material.dart (deprecated since Flutter 3.47 in
+// favour of package:material_ui) so the package still supports Flutter
+// versions before 3.47.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 /// Default exit confirmation dialog with modern design

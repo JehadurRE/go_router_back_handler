@@ -5,7 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.0.3] - 2026-11-30
+
+### Changed
+- Expanded go_router dependency range from `>=13.0.0 <18.0.0` to `>=13.0.0 <19.0.0` (supports go_router 18.x)
+- Example app now accepts go_router 13.x through 18.x
 
 ### Fixed
 - `dispose()` now unregisters the MethodChannel handler, so a back press after dispose falls back to the native default instead of being silently swallowed
@@ -15,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Widget tests for back navigation via the channel, re-initialization after a fresh start (process death), and dispose behavior
 - README section on process death / app restore
+
+### Maintenance
+- Resolved static analysis infos reported by pub.dev on Flutter 3.47+ (`back_handler_config.dart` now imports `widgets.dart`; the remaining `material.dart` imports are kept, with an ignore, so Flutter versions before 3.47 stay supported)
 
 ## [1.0.2] - 2024-04-12
 
