@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- `dispose()` now unregisters the MethodChannel handler, so a back press after dispose falls back to the native default instead of being silently swallowed
+- `dispose()` debug log now actually prints when `debugMode` was on
+- Back presses that arrive while the handler is not configured reply `notImplemented`, so `MainActivity` falls back to `finish()`
+
+### Added
+- Widget tests for back navigation via the channel, re-initialization after a fresh start (process death), and dispose behavior
+- README section on process death / app restore
+
 ## [1.0.2] - 2024-04-12
 
 ### Fixed
@@ -48,7 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Contributing guidelines
 - MIT License
 
-## [Unreleased]
+## Roadmap
 
 ### Planned
 - iOS support (future release)
