@@ -21,6 +21,11 @@ class GoRouterBackHandler {
   ///
   /// Must be called in initState() of your root widget.
   ///
+  /// The configuration (including [routeHierarchy]) lives only in Dart memory;
+  /// nothing is stored on the native side. If Android kills the process and
+  /// the app is restored, a new Dart isolate starts, `main()` runs again and
+  /// this call re-registers everything, so no extra restore step is needed.
+  ///
   /// Example:
   /// ```dart
   /// @override
@@ -76,6 +81,12 @@ class GoRouterBackHandler {
   /// Handle method calls from native platform
   static Future<dynamic> _handleMethodCall(MethodCall call) async {
     if (call.method == 'onBackPressed') {
+      if (_config == null) {
+        // Not configured (never initialized, or disposed). Reply
+        // notImplemented so the native side falls back to the default
+        // back behavior instead of the press being silently swallowed.
+        throw MissingPluginException('GoRouterBackHandler is not initialized');
+      }
       await _handleBackButton();
       return null; // Always return null to prevent default behavior
     }
@@ -320,11 +331,18 @@ class GoRouterBackHandler {
   ///
   /// Call this in dispose() of your root widget.
   static void dispose() {
+    final wasDebug = _config?.debugMode == true;
+
     _backPressTimer?.cancel();
+    _backPressTimer = null;
     _config = null;
     _lastBackPressTime = null;
 
-    if (_config?.debugMode == true) {
+    // Unregister so back presses after dispose reach the native fallback
+    // (notImplemented -> finish()) instead of a no-op handler.
+    _platform.setMethodCallHandler(null);
+
+    if (wasDebug) {
       debugPrint('🗑️  GoRouterBackHandler disposed');
     }
   }

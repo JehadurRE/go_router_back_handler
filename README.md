@@ -299,6 +299,12 @@ On module home routes:
 - Channel name mismatch between Kotlin and Dart
 - Navigator key not initialized before back button press
 
+### Does it survive Android killing the app in the background?
+
+Yes, with no extra setup. `routeHierarchy` and the rest of the config live only in Dart memory, and the native side stores nothing (`MainActivity` just forwards each back press over the MethodChannel). When Android kills the process and the user returns, a new Dart isolate starts, `main()` runs again, and the `GoRouterBackHandler.initialize()` call in your root widget's `initState()` registers everything again before the first back press can be handled.
+
+Which screen you land on after restore is decided by go_router, not this package (use `restorationScopeId` if you want the location restored). Whatever location you land on, the same hierarchy applies.
+
 ## 🤝 Contributing
 
 Contributions are welcome! Please read our [contributing guide](https://github.com/JehadurRE/go_router_back_handler/blob/main/CONTRIBUTING.md).
