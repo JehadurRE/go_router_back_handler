@@ -8,11 +8,17 @@ enum BackDecision {
   modalClosed,
 
   /// The press was vetoed: a `BackGuard` (for example unsaved
-  /// changes), or a `PopScope(canPop: false)` on the open dialog.
+  /// changes), or a `PopScope(canPop: false)` on the open dialog
+  /// or on the pushed route that would have popped.
   guardVetoed,
 
   /// The router had a real stack, so the top route was popped.
   popped,
+
+  /// At a shell branch root; switched to another branch (the
+  /// home branch, or the previously visited branch) under the
+  /// configured `ShellBackPolicy`.
+  switchedShellBranch,
 
   /// No stack to pop; navigated to the configured parent route.
   navigatedToParent,
@@ -40,6 +46,12 @@ enum BackDecision {
 
 /// What happens when back is pressed on a root route with nothing
 /// left to pop and no parent route.
+///
+/// On iOS and web the app cannot exit itself, so every policy
+/// except [custom] and [ignore] resolves to
+/// `BackDecision.ignored` there — `SystemNavigator.pop` is never
+/// called. Use [custom] to run your own root-back behaviour on
+/// those platforms.
 enum ExitPolicy {
   /// First press shows a hint, second press within
   /// `doubleTapDuration` shows a confirmation dialog.

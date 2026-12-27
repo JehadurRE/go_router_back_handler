@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import 'back_decision.dart';
+import 'shell_back_policy.dart';
 
 /// Sentinel distinguishing "argument omitted" from "set to null"
 /// in [BackHandlerConfig.copyWith], so nullable callbacks can
@@ -31,6 +32,7 @@ class BackHandlerConfig {
     this.customToast,
     this.defaultFallbackRoute = '/',
     this.nativeInterception = true,
+    this.shellBackPolicy = const ShellBackPolicy.none(),
   });
 
   /// Navigator key for accessing the GoRouter context. Pass the same
@@ -112,6 +114,15 @@ class BackHandlerConfig {
   /// `MainActivity.onBackPressed` (the pre-1.1 integration).
   final bool nativeInterception;
 
+  /// What back does at the root of a `StatefulShellRoute` branch.
+  ///
+  /// Defaults to [ShellBackPolicy.none] (pre-1.2 behaviour). Set
+  /// [ShellBackPolicy.backToHomeBranch] or
+  /// [ShellBackPolicy.history] and wrap the shell in a
+  /// `ShellBackScope` to switch branches instead of falling
+  /// through to the hierarchy/fallback/exit policy.
+  final ShellBackPolicy shellBackPolicy;
+
   /// Creates a copy with modified fields.
   ///
   /// Nullable callbacks ([onRootBack], [customExitDialog],
@@ -135,6 +146,7 @@ class BackHandlerConfig {
     Object? customToast = _unset,
     String? defaultFallbackRoute,
     bool? nativeInterception,
+    ShellBackPolicy? shellBackPolicy,
   }) =>
       BackHandlerConfig(
         navigatorKey: navigatorKey ?? this.navigatorKey,
@@ -162,5 +174,6 @@ class BackHandlerConfig {
             : customToast as void Function(BuildContext, String)?,
         defaultFallbackRoute: defaultFallbackRoute ?? this.defaultFallbackRoute,
         nativeInterception: nativeInterception ?? this.nativeInterception,
+        shellBackPolicy: shellBackPolicy ?? this.shellBackPolicy,
       );
 }

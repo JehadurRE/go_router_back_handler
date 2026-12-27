@@ -44,6 +44,9 @@ class _MyAppState extends State<MyApp> {
         '/confirmation': '/payment',
       },
       rootRoutes: ['/', '/login', '/home'],
+      // Tabs demo: back at a branch root returns to the home
+      // tab; back at the home tab root applies the exit policy.
+      shellBackPolicy: const ShellBackPolicy.backToHomeBranch(),
       moduleHomes: {
         '/home': '/',
         '/list': '/home',
@@ -127,6 +130,67 @@ class _MyAppState extends State<MyApp> {
             path: '/user/:id/edit',
             builder: (context, state) =>
                 EditUserScreen(id: state.pathParameters['id']!),
+          ),
+          // StatefulShellRoute tabs demo. ShellBackScope lets the
+          // handler switch branches with goBranch (stacks
+          // preserved) under shellBackPolicy above.
+          StatefulShellRoute.indexedStack(
+            branches: [
+              StatefulShellBranch(
+                routes: [
+                  GoRoute(
+                    path: '/tabs/home',
+                    builder: (context, state) => const TabsHomeScreen(),
+                    routes: [
+                      GoRoute(
+                        path: 'detail',
+                        builder: (context, state) => const TabsDetailScreen(),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              StatefulShellBranch(
+                routes: [
+                  GoRoute(
+                    path: '/tabs/search',
+                    builder: (context, state) => const TabsSearchScreen(),
+                  ),
+                ],
+              ),
+              StatefulShellBranch(
+                routes: [
+                  GoRoute(
+                    path: '/tabs/form',
+                    builder: (context, state) => const TabsFormScreen(),
+                  ),
+                ],
+              ),
+            ],
+            builder: (context, state, navigationShell) => ShellBackScope(
+              navigationShell: navigationShell,
+              child: Scaffold(
+                body: navigationShell,
+                bottomNavigationBar: NavigationBar(
+                  selectedIndex: navigationShell.currentIndex,
+                  onDestinationSelected: navigationShell.goBranch,
+                  destinations: const [
+                    NavigationDestination(
+                      icon: Icon(Icons.home),
+                      label: 'Home tab',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.search),
+                      label: 'Search tab',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.edit_note),
+                      label: 'Form tab',
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
         ],
       ),
@@ -326,6 +390,11 @@ class HomeScreen extends StatelessWidget {
               onPressed: () => context.go('/list'),
               child: const Text('List'),
             ),
+            const SizedBox(height: 16),
+            ElevatedButton(
+              onPressed: () => context.go('/tabs/home'),
+              child: const Text('Shell tabs demo'),
+            ),
           ],
         ),
       ),
@@ -515,6 +584,146 @@ class _EditUserScreenState extends State<EditUserScreen> {
           padding: const EdgeInsets.all(16),
           child: TextField(
             decoration: const InputDecoration(labelText: 'Name'),
+            onChanged: (_) => setState(() => _dirty = true),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// Shell tabs demo screens. Back behaviour to try:
+// - Home tab -> open detail (push): back pops the branch stack.
+// - Search/Form tab root: back switches to the Home tab.
+// - Home tab root: back applies the exit policy.
+// - Dirty form: back asks before discarding; on web, closing or
+//   reloading the tab also warns (BackGuard.webBeforeUnload).
+
+class TabsHomeScreen extends StatelessWidget {
+  const TabsHomeScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Home tab')),
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Home branch root'),
+            const SizedBox(height: 16),
+            ElevatedButton(
+              onPressed: () => context.push('/tabs/home/detail'),
+              child: const Text('Open detail (push)'),
+            ),
+            const SizedBox(height: 16),
+            TextButton(
+              onPressed: () => context.go('/home'),
+              child: const Text('Leave tabs'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class TabsDetailScreen extends StatelessWidget {
+  const TabsDetailScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Tab detail'),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: GoRouterBackHandler.handleBack,
+        ),
+      ),
+      body: const Center(child: Text('Back pops the branch stack')),
+    );
+  }
+}
+
+class TabsSearchScreen extends StatelessWidget {
+  const TabsSearchScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Search tab'),
+        // AppBar back = system back, on every platform. At this
+        // branch root it switches to the Home tab.
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: GoRouterBackHandler.handleBack,
+        ),
+      ),
+      body: const Center(
+        child: Text('Back at this root switches to the Home tab'),
+      ),
+    );
+  }
+}
+
+class TabsFormScreen extends StatefulWidget {
+  const TabsFormScreen({super.key});
+
+  @override
+  State<TabsFormScreen> createState() => _TabsFormScreenState();
+}
+
+class _TabsFormScreenState extends State<TabsFormScreen> {
+  bool _dirty = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return BackGuard(
+      canPop: !_dirty,
+      // webBeforeUnload defaults to true: while dirty, closing or
+      // reloading the browser tab warns first.
+      onBack: () async {
+        if (!_dirty) return false;
+        final discard = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Discard changes?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Keep editing'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Discard'),
+              ),
+            ],
+          ),
+        );
+        if (discard == true && mounted) {
+          setState(() => _dirty = false);
+          // Re-run the decision now that the guard is clean: at
+          // this branch root it switches to the Home tab.
+          await GoRouterBackHandler.handleBack();
+        }
+        return true;
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Form tab'),
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back),
+            onPressed: GoRouterBackHandler.handleBack,
+          ),
+        ),
+        body: Padding(
+          padding: const EdgeInsets.all(16),
+          child: TextField(
+            decoration: const InputDecoration(
+              labelText: 'Type to make the form dirty',
+            ),
             onChanged: (_) => setState(() => _dirty = true),
           ),
         ),

@@ -4,17 +4,30 @@ import 'dart:async';
 // 3.47 in favour of package:material_ui) so the package still
 // supports Flutter versions before 3.47.
 // ignore: deprecated_member_use
+import 'package:flutter/foundation.dart';
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import 'models/back_decision.dart';
 import 'models/back_handler_config.dart';
+import 'models/shell_back_policy.dart';
 import 'widgets/back_guard.dart';
 import 'widgets/default_exit_dialog.dart';
+import 'widgets/shell_back_scope.dart';
 
-/// Handles Android back presses for a GoRouter app, including on
-/// root routes where `PopScope` never fires.
+/// Handles back presses for a GoRouter app, including on root
+/// routes where `PopScope` never fires.
+///
+/// Android presses are intercepted natively (below). On iOS and
+/// web there is no system back button to intercept: wire AppBar
+/// back buttons to [handleBack] so `go()`-navigated routes get
+/// the same decision (parent route, guard, shell branch), use
+/// `BackGuard`/`PopScope` for the iOS edge swipe on pushed
+/// routes, and rely on `BackGuard.webBeforeUnload` for the
+/// browser tab-close warning. The handler never exits the app
+/// on iOS or web.
 ///
 /// Since 1.1 the Android plugin intercepts presses itself
 /// (predictive-back callback on API 33+, with key-event
@@ -36,9 +49,12 @@ import 'widgets/default_exit_dialog.dart';
 /// Every press is decided in this order:
 /// 1. Close an open dialog / bottom sheet / drawer / popup route.
 /// 2. Ask the newest active `BackGuard` (unsaved-changes veto).
-/// 3. Pop when the router has a real stack.
-/// 4. Navigate to the configured parent route.
-/// 5. Apply the root exit policy.
+/// 3. Pop when the router has a real stack (the active shell
+///    branch's stack included), respecting
+///    `PopScope(canPop: false)`.
+/// 4. At a shell branch root, apply the `ShellBackPolicy`.
+/// 5. Navigate to the configured parent route.
+/// 6. Apply the root exit policy.
 class GoRouterBackHandler {
   static const MethodChannel _platform =
       MethodChannel('com.gorouter.back_handler/back_button');
@@ -70,6 +86,12 @@ class GoRouterBackHandler {
   /// [moduleHomes] accept patterns too. [namedRouteHierarchy] keys
   /// parents by route name for named/typed-route apps.
   ///
+  /// [shellBackPolicy] decides what back does at the root of a
+  /// `StatefulShellRoute` branch; wrap the shell in a
+  /// `ShellBackScope` so branches switch through `goBranch` with
+  /// their stacks preserved. The default,
+  /// `ShellBackPolicy.none()`, keeps pre-1.2 behaviour.
+  ///
   /// With [nativeInterception] (the default) the plugin intercepts
   /// presses itself; delete any manual `onBackPressed` override
   /// left over from pre-1.1 integration, or run
@@ -93,6 +115,7 @@ class GoRouterBackHandler {
     void Function(BuildContext context, String message)? customToast,
     String defaultFallbackRoute = '/',
     bool nativeInterception = true,
+    ShellBackPolicy shellBackPolicy = const ShellBackPolicy.none(),
   }) {
     _config = BackHandlerConfig(
       navigatorKey: navigatorKey,
@@ -113,12 +136,14 @@ class GoRouterBackHandler {
       customToast: customToast,
       defaultFallbackRoute: defaultFallbackRoute,
       nativeInterception: nativeInterception,
+      shellBackPolicy: shellBackPolicy,
     );
     _platform.setMethodCallHandler(_handleMethodCall);
     unawaited(_setNativeEnabled(nativeInterception));
     _log('initialized (rootRoutes: $rootRoutes, '
         'hierarchy: ${routeHierarchy.length} routes, '
-        'nativeInterception: $nativeInterception)');
+        'nativeInterception: $nativeInterception, '
+        'shellBackPolicy: $shellBackPolicy)');
   }
 
   /// Runs one back decision, exactly as a hardware press would.
@@ -226,26 +251,21 @@ class GoRouterBackHandler {
     final path = _cleanPath(location);
     _log('back pressed at $path');
 
+    // The exposed shell (if any) and its active branch navigator.
+    // A shell covered by a route pushed on the root navigator is
+    // not exposed: its branch modal/stack must not be touched.
+    final shell = _exposedShell(router);
+    final branchNavigator = shell?.branchNavigator;
+
     // 1. Modal / sheet / drawer / popup first, even on a root
-    // route. Drawers and persistent bottom sheets are not popup
-    // routes: they are local-history entries on the page route
-    // (ModalRoute.willHandlePopInternally), so check both.
-    // maybePop() (not pop()) so a PopScope(canPop: false) on a
-    // dialog is respected instead of being forced closed.
-    if (navigator != null) {
-      final top = _topRoute(navigator);
-      final handlesInternally =
-          top is ModalRoute<dynamic> && top.willHandlePopInternally;
-      if (top is PopupRoute<dynamic> || handlesInternally) {
-        await navigator.maybePop();
-        // A popup that is still on top after maybePop vetoed the
-        // close (PopScope); a drawer/sheet keeps its page route
-        // on top but did close, which is a modal close.
-        if (!handlesInternally && identical(_topRoute(navigator), top)) {
-          return BackDecision.guardVetoed;
-        }
-        return BackDecision.modalClosed;
-      }
+    // route. Root navigator first (a dialog above the shell, the
+    // shell scaffold's own drawer), then the active branch
+    // navigator (dialogs/drawers shown from inside the branch).
+    // Offstage branches are never consulted.
+    for (final candidate in [navigator, branchNavigator]) {
+      if (candidate == null) continue;
+      final modal = await _closeModalIfOpen(candidate);
+      if (modal != null) return modal;
     }
 
     // 2. Per-screen guard (unsaved changes, wizard steps, ...).
@@ -269,14 +289,39 @@ class GoRouterBackHandler {
       if (consumed) return BackDecision.guardVetoed;
     }
 
-    // 3. A real stack beats the hierarchy: popping preserves
-    // history, query params, extra, and shell branch stacks.
-    if (router.canPop()) {
-      router.pop();
-      return BackDecision.popped;
+    // 3. A real stack beats the hierarchy and the shell policy:
+    // popping preserves history, query params, extra, and shell
+    // branch stacks. With a shell policy active and the shell
+    // exposed, only the branch stack pops here — at the branch
+    // root the policy decides, even if a route sits below the
+    // shell on the root navigator. Otherwise mirror
+    // GoRouter.pop(): the deepest navigator that can pop wins.
+    final policy = config.shellBackPolicy;
+    final NavigatorState? popNavigator;
+    if (policy.isEnabled && shell != null) {
+      popNavigator =
+          (branchNavigator?.canPop() ?? false) ? branchNavigator : null;
+    } else {
+      popNavigator = [branchNavigator, navigator]
+          .whereType<NavigatorState>()
+          .where((candidate) => candidate.canPop())
+          .firstOrNull;
+    }
+    if (popNavigator != null) {
+      return _popRespectingPopScope(popNavigator);
     }
 
-    // 4. Configured parent (exact, pattern, named, module home,
+    if (!context.mounted) return BackDecision.notHandled;
+
+    // 4. Shell branch root: switch branch, or fall through to
+    // the exit policy at the home branch root.
+    if (policy.isEnabled && shell != null && shell.isStateful) {
+      final shellDecision =
+          await _applyShellPolicy(config, context, router, shell);
+      if (shellDecision != null) return shellDecision;
+    }
+
+    // 5. Configured parent (exact, pattern, named, module home,
     // then the segment heuristic).
     final parent = _parentRoute(config, router, path);
     if (parent != null && _cleanPath(parent) != path) {
@@ -284,7 +329,7 @@ class GoRouterBackHandler {
       return BackDecision.navigatedToParent;
     }
 
-    // 5. Root policy, or fallback for unknown non-root routes.
+    // 6. Root policy, or fallback for unknown non-root routes.
     if (!context.mounted) return BackDecision.notHandled;
     if (_isRootRoute(config, path)) {
       return _applyExitPolicy(config, context);
@@ -305,6 +350,154 @@ class GoRouterBackHandler {
     return top;
   }
 
+  /// Closes an open modal on [navigator], or returns null when
+  /// the top route is a plain page with nothing to close.
+  ///
+  /// Popup routes close through `maybePop()` so a
+  /// `PopScope(canPop: false)` dialog is respected
+  /// (`guardVetoed`, never forced). Drawers and persistent
+  /// bottom sheets are local-history entries on the page route:
+  /// `maybePop()` consults the page's `PopScope` before that
+  /// local history, so a guarded page would keep its drawer open
+  /// while reporting a close. `pop()` on a route that
+  /// `willHandlePopInternally` consumes exactly one
+  /// local-history entry and does not pop the page, so the
+  /// overlay closes and the guard stays armed for the next press.
+  static Future<BackDecision?> _closeModalIfOpen(
+    NavigatorState navigator,
+  ) async {
+    final top = _topRoute(navigator);
+    if (top == null) return null;
+    if (top is PopupRoute<dynamic>) {
+      await navigator.maybePop();
+      // Still on top after maybePop: the close was vetoed.
+      return identical(_topRoute(navigator), top)
+          ? BackDecision.guardVetoed
+          : BackDecision.modalClosed;
+    }
+    if (top is ModalRoute<dynamic> && top.willHandlePopInternally) {
+      navigator.pop();
+      // The page route stays on top; one local-history entry
+      // (drawer/sheet/panel) was consumed. If the top route
+      // changed anyway, something did close — either way this
+      // press closed a modal, and only then is modalClosed true.
+      return BackDecision.modalClosed;
+    }
+    return null;
+  }
+
+  /// Pops [navigator]'s top route through `maybePop()` so a
+  /// pushed route wrapped in `PopScope(canPop: false)` vetoes
+  /// the press (`guardVetoed`) instead of being force-popped the
+  /// way `GoRouter.pop()` would. The veto is detected by the top
+  /// route surviving the attempt, so it is never reported as a
+  /// pop that did not happen.
+  static Future<BackDecision> _popRespectingPopScope(
+    NavigatorState navigator,
+  ) async {
+    final top = _topRoute(navigator);
+    await navigator.maybePop();
+    return identical(_topRoute(navigator), top)
+        ? BackDecision.guardVetoed
+        : BackDecision.popped;
+  }
+
+  /// The shell on the current last-match path, or null when the
+  /// current location is not inside an exposed shell (no shell,
+  /// or a route pushed above it on the root navigator).
+  static _ShellInfo? _exposedShell(GoRouter router) {
+    var level = router.routerDelegate.currentConfiguration.matches;
+    ShellRouteMatch? shellMatch;
+    while (level.isNotEmpty) {
+      final last = level.last;
+      if (last is! ShellRouteMatch) break;
+      shellMatch = last;
+      level = last.matches;
+    }
+    if (shellMatch == null) return null;
+    final route = shellMatch.route;
+    if (route is StatefulShellRoute) {
+      final branchIndex = route.branches.indexWhere(
+        (branch) => branch.navigatorKey == shellMatch!.navigatorKey,
+      );
+      return _ShellInfo(
+        branchNavigator: shellMatch.navigatorKey.currentState,
+        statefulRoute: route,
+        branchIndex: branchIndex,
+      );
+    }
+    // Plain ShellRoute: no branches to switch, but its nested
+    // navigator still owns modals and the pop stack.
+    return _ShellInfo(
+      branchNavigator: shellMatch.navigatorKey.currentState,
+    );
+  }
+
+  /// Applies the shell policy at a branch root. Returns null to
+  /// fall through to the hierarchy when the policy cannot act
+  /// (unknown branch, invalid home index, no switch target).
+  static Future<BackDecision?> _applyShellPolicy(
+    BackHandlerConfig config,
+    BuildContext context,
+    GoRouter router,
+    _ShellInfo shell,
+  ) async {
+    final policy = config.shellBackPolicy;
+    final route = shell.statefulRoute!;
+    final current = shell.branchIndex;
+    if (current < 0 || current >= route.branches.length) return null;
+    final home = policy.homeBranchIndex;
+    if (home < 0 || home >= route.branches.length) {
+      _log('shellBackPolicy homeBranchIndex $home is out of range '
+          'for ${route.branches.length} branches; ignoring policy');
+      return null;
+    }
+
+    final registered = ShellRegistry.shell;
+    final hasRegisteredShell =
+        registered != null && identical(registered.route, route);
+    final target = switch (policy.kind) {
+      ShellBackPolicyKind.history => hasRegisteredShell
+          ? (ShellRegistry.previousBranch(current) ?? home)
+          : home,
+      ShellBackPolicyKind.backToHomeBranch => home,
+      ShellBackPolicyKind.none => current,
+    };
+
+    if (target == current) {
+      // Home branch root (or nowhere earlier to go): the exit
+      // policy decides, ahead of hierarchy/fallback.
+      if (!context.mounted) return BackDecision.notHandled;
+      return _applyExitPolicy(config, context);
+    }
+    if (target < 0 || target >= route.branches.length) return null;
+
+    ShellRegistry.prepareBackSwitch(target);
+    if (hasRegisteredShell) {
+      // goBranch restores the target branch's preserved stack.
+      registered.goBranch(target);
+    } else {
+      // No ShellBackScope: switch by location. This lands on the
+      // branch's initial location instead of restoring its stack;
+      // documented, and still better than exiting from a tab.
+      final branch = route.branches[target];
+      final defaultRoute = branch.defaultRoute;
+      final location = branch.initialLocation ??
+          (defaultRoute == null
+              ? null
+              : router.configuration.locationForRoute(defaultRoute));
+      if (location == null) return null;
+      router.go(location);
+    }
+    _log('switched shell branch $current -> $target');
+    return BackDecision.switchedShellBranch;
+  }
+
+  /// Whether this platform lets the app exit itself. iOS and web
+  /// never do: `SystemNavigator.pop` is not called there.
+  static bool get _canExitApp =>
+      !kIsWeb && defaultTargetPlatform != TargetPlatform.iOS;
+
   static Future<BackDecision> _applyExitPolicy(
     BackHandlerConfig config,
     BuildContext context,
@@ -312,14 +505,34 @@ class GoRouterBackHandler {
     switch (config.exitPolicy) {
       case ExitPolicy.ignore:
         return BackDecision.ignored;
-      case ExitPolicy.exitImmediately:
-        await SystemNavigator.pop();
-        return BackDecision.exited;
       case ExitPolicy.custom:
         final onRootBack = config.onRootBack;
         if (onRootBack == null) return BackDecision.notHandled;
         await onRootBack(context);
         return BackDecision.ignored;
+      case ExitPolicy.exitImmediately:
+      case ExitPolicy.confirm:
+      case ExitPolicy.doubleBack:
+      case ExitPolicy.doubleBackThenConfirm:
+        // iOS and web cannot exit the app; never prompt for an
+        // exit that cannot happen, and never call
+        // SystemNavigator.pop there.
+        if (!_canExitApp) return BackDecision.ignored;
+        return _applyExitablePolicy(config, context);
+    }
+  }
+
+  static Future<BackDecision> _applyExitablePolicy(
+    BackHandlerConfig config,
+    BuildContext context,
+  ) async {
+    switch (config.exitPolicy) {
+      case ExitPolicy.ignore:
+      case ExitPolicy.custom:
+        return BackDecision.ignored;
+      case ExitPolicy.exitImmediately:
+        await SystemNavigator.pop();
+        return BackDecision.exited;
       case ExitPolicy.confirm:
         return _confirmExit(config, context);
       case ExitPolicy.doubleBack:
@@ -533,4 +746,25 @@ class GoRouterBackHandler {
     }
     return patternSegments.length == pathSegments.length ? captures : null;
   }
+}
+
+/// The exposed shell's active branch, resolved from the current
+/// route match. Internal to the handler.
+class _ShellInfo {
+  const _ShellInfo({
+    required this.branchNavigator,
+    this.statefulRoute,
+    this.branchIndex = -1,
+  });
+
+  /// Navigator of the active branch (or of a plain ShellRoute).
+  final NavigatorState? branchNavigator;
+
+  /// The StatefulShellRoute, when this is one.
+  final StatefulShellRoute? statefulRoute;
+
+  /// Active branch index, or -1 for a plain ShellRoute.
+  final int branchIndex;
+
+  bool get isStateful => statefulRoute != null;
 }
