@@ -336,9 +336,11 @@ class GoRouterBackHandler {
     _handling = false;
     try {
       FocusScope.of(context).unfocus();
-      final shouldExit = config.customExitDialog != null
-          ? await config.customExitDialog!(context)
-          : await showDialog<bool>(
+      // Start the dialog synchronously, then await it, so the
+      // context is never used across an async gap.
+      final dialogFuture = config.customExitDialog != null
+          ? config.customExitDialog!(context)
+          : showDialog<bool>(
               context: context,
               barrierColor: Colors.black.withValues(alpha: 0.5),
               builder: (dialogContext) => DefaultExitDialog(
@@ -346,6 +348,7 @@ class GoRouterBackHandler {
                 message: config.exitDialogMessage,
               ),
             );
+      final shouldExit = await dialogFuture;
       if (shouldExit == true) {
         await SystemNavigator.pop();
         return BackDecision.exited;
