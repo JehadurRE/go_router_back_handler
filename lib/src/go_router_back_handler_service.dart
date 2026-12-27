@@ -329,6 +329,7 @@ class GoRouterBackHandler {
     BuildContext context,
   ) async {
     if (_exitDialogShowing) return BackDecision.ignored;
+    if (!context.mounted) return BackDecision.notHandled;
     _exitDialogShowing = true;
     // Release the decision lock while the dialog is up so a back
     // press closes the dialog (modal step) instead of stacking.
