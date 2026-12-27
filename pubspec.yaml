@@ -29,8 +29,6 @@ topics:
   - back-button
   - predictive-back
   - android
-  - ios
-  - web
 
 screenshots:
   - description: Back-press decision order
