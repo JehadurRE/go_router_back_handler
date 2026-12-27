@@ -1,32 +1,37 @@
-/// A robust back button handler for GoRouter that works on all routes.
+/// Back-button handling for GoRouter that works on root routes,
+/// where `PopScope` never fires.
 ///
-/// This package solves the PopScope limitation in GoRouter v13+ by using
-/// native Android MethodChannel integration to intercept back button presses
-/// at the platform level.
+/// Since 1.1 the Android plugin intercepts presses itself —
+/// predictive-back callback on API 33+, key-event fallback when
+/// predictive back is off and below API 33 — so there is no
+/// `MainActivity` edit:
 ///
-/// ## Features
-/// - Works on ALL routes including root routes
-/// - Smart route detection and parent finding
-/// - Customizable exit confirmation dialog
-/// - Sequential flow support (registration/wizard flows)
-/// - Dynamic route handling (parameterized routes)
-/// - Zero configuration with sensible defaults
-///
-/// ## Quick Start
 /// ```dart
+/// final rootNavigatorKey = GlobalKey<NavigatorState>();
+///
+/// @override
 /// void initState() {
 ///   super.initState();
 ///   GoRouterBackHandler.initialize(
 ///     navigatorKey: rootNavigatorKey,
 ///     routeHierarchy: {
 ///       '/profile': '/home',
-///       '/settings': '/home',
+///       '/user/:id': '/users',
+///       '/user/:id/edit': '/user/:id',
 ///     },
 ///   );
 /// }
 /// ```
-library go_router_back_handler;
+///
+/// Each press is decided in order: close modal/sheet, ask the
+/// newest active [BackGuard], pop a real stack, go to the parent
+/// route, then apply the root [ExitPolicy]. The outcome is
+/// available from `GoRouterBackHandler.handleBack` and the
+/// `GoRouterBackHandler.decisions` stream.
+library;
 
 export 'src/go_router_back_handler_service.dart';
+export 'src/models/back_decision.dart';
 export 'src/models/back_handler_config.dart';
+export 'src/widgets/back_guard.dart';
 export 'src/widgets/default_exit_dialog.dart';

@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  analyze-and-test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - flutter-version: '3.27.0'
+          - flutter-version: ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ matrix.flutter-version }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed lib test bin example/lib
+      - run: flutter analyze lib test bin
+      - run: flutter test
+      - name: Example analyzes
+        working-directory: example
+        run: |
+          flutter pub get
+          flutter analyze lib
+      - name: Install codemod check (example must stay clean)
+        run: dart run go_router_back_handler:install --check --path example/android/app/src/main/kotlin/com/example/go_router_back_handler_example/MainActivity.kt
+
+  android-example:
+    name: example APK (Kotlin compile check)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Build example debug APK
+        working-directory: example
+        run: |
+          flutter pub get
+          flutter build apk --debug
