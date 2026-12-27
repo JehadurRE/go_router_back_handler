@@ -1,52 +1,25 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
-/// Configuration for GoRouterBackHandler
+import 'back_decision.dart';
+
+/// Sentinel distinguishing "argument omitted" from "set to null"
+/// in [BackHandlerConfig.copyWith], so nullable callbacks can
+/// actually be cleared.
+const Object _unset = Object();
+
+/// Configuration for `GoRouterBackHandler`.
 class BackHandlerConfig {
-  /// Navigator key for accessing GoRouter context
-  final GlobalKey<NavigatorState> navigatorKey;
-
-  /// Map of child routes to their parent routes
-  /// Example: {'/profile': '/home', '/settings': '/home'}
-  final Map<String, String> routeHierarchy;
-
-  /// Routes that should show exit confirmation (no parent to navigate to)
-  /// Example: ['/', '/login', '/home']
-  final List<String> rootRoutes;
-
-  /// Module home routes that navigate to a parent module
-  /// Example: {'/profile': '/dashboard', '/settings': '/dashboard'}
-  final Map<String, String> moduleHomes;
-
-  /// Message shown on first back press on root routes
-  final String exitMessage;
-
-  /// Title for exit confirmation dialog
-  final String exitDialogTitle;
-
-  /// Message for exit confirmation dialog
-  final String exitDialogMessage;
-
-  /// Duration to wait for second back press
-  final Duration doubleTapDuration;
-
-  /// Enable debug logging
-  final bool debugMode;
-
-  /// Custom exit dialog builder
-  /// Return true to exit, false to cancel
-  final Future<bool?> Function(BuildContext context)? customExitDialog;
-
-  /// Custom toast widget builder
-  final void Function(BuildContext context, String message)? customToast;
-
-  /// Default route to navigate to when no parent found
-  final String defaultFallbackRoute;
-
+  /// Creates a configuration. Only [navigatorKey] is required.
   const BackHandlerConfig({
     required this.navigatorKey,
     this.routeHierarchy = const {},
+    this.namedRouteHierarchy = const {},
     this.rootRoutes = const ['/', '/login', '/home'],
     this.moduleHomes = const {},
+    this.exitPolicy = ExitPolicy.doubleBackThenConfirm,
+    this.onRootBack,
     this.exitMessage = 'Press back again to exit',
     this.exitDialogTitle = 'Exit App?',
     this.exitDialogMessage = 'Are you sure you want to exit the app?',
@@ -55,36 +28,123 @@ class BackHandlerConfig {
     this.customExitDialog,
     this.customToast,
     this.defaultFallbackRoute = '/',
+    this.nativeInterception = true,
   });
 
-  /// Create a copy with modified fields
+  /// Navigator key for accessing the GoRouter context. Pass the same
+  /// key you give `GoRouter(navigatorKey: ...)`.
+  final GlobalKey<NavigatorState> navigatorKey;
+
+  /// Map of child routes to their parent routes.
+  ///
+  /// Keys may be exact paths (`'/profile'`) or patterns with
+  /// `:param` segments (`'/user/:id/edit'`). Captured parameters can
+  /// be reused in the parent: `{'/user/:id/edit': '/user/:id'}`.
+  /// A trailing `*` segment matches the rest of the path.
+  final Map<String, String> routeHierarchy;
+
+  /// Parent locations keyed by route *name* instead of path, for
+  /// apps that navigate with named/typed routes.
+  ///
+  /// Example: `{'userDetails': '/users'}`.
+  final Map<String, String> namedRouteHierarchy;
+
+  /// Routes that apply the [exitPolicy] when nothing can pop and no
+  /// parent is known. Patterns (`'/tab/:id'`) are supported.
+  final List<String> rootRoutes;
+
+  /// Module home routes that navigate to a parent module.
+  ///
+  /// Example: `{'/list': '/home'}`. Patterns are supported, same as
+  /// [routeHierarchy].
+  final Map<String, String> moduleHomes;
+
+  /// What to do on a root route. Defaults to the pre-1.1 behaviour:
+  /// hint on first press, confirmation dialog on the second.
+  final ExitPolicy exitPolicy;
+
+  /// Called on a root route when [exitPolicy] is
+  /// [ExitPolicy.custom]. Return after handling the press however
+  /// the app wants (show its own UI, sign out, exit, ...).
+  final FutureOr<void> Function(BuildContext context)? onRootBack;
+
+  /// Message shown on the first back press on root routes.
+  final String exitMessage;
+
+  /// Title for the exit confirmation dialog.
+  final String exitDialogTitle;
+
+  /// Message for the exit confirmation dialog.
+  final String exitDialogMessage;
+
+  /// Window in which a second press counts as a double-back.
+  final Duration doubleTapDuration;
+
+  /// Enable debug logging.
+  final bool debugMode;
+
+  /// Custom exit dialog builder. Return true to exit.
+  final Future<bool?> Function(BuildContext context)? customExitDialog;
+
+  /// Custom toast builder for the "press back again" hint.
+  final void Function(BuildContext context, String message)? customToast;
+
+  /// Route to navigate to when no parent is found and the current
+  /// route is not a root route.
+  final String defaultFallbackRoute;
+
+  /// Whether the Android plugin intercepts back presses itself
+  /// (predictive-back callback on API 33+, key-event interception
+  /// below that), so no `MainActivity` edit is needed.
+  ///
+  /// Set to false only if the app forwards presses manually from
+  /// `MainActivity.onBackPressed` (the pre-1.1 integration).
+  final bool nativeInterception;
+
+  /// Creates a copy with modified fields.
+  ///
+  /// Nullable callbacks ([onRootBack], [customExitDialog],
+  /// [customToast]) can be cleared by passing null explicitly.
   BackHandlerConfig copyWith({
     GlobalKey<NavigatorState>? navigatorKey,
     Map<String, String>? routeHierarchy,
+    Map<String, String>? namedRouteHierarchy,
     List<String>? rootRoutes,
     Map<String, String>? moduleHomes,
+    ExitPolicy? exitPolicy,
+    Object? onRootBack = _unset,
     String? exitMessage,
     String? exitDialogTitle,
     String? exitDialogMessage,
     Duration? doubleTapDuration,
     bool? debugMode,
-    Future<bool?> Function(BuildContext context)? customExitDialog,
-    void Function(BuildContext context, String message)? customToast,
+    Object? customExitDialog = _unset,
+    Object? customToast = _unset,
     String? defaultFallbackRoute,
-  }) {
-    return BackHandlerConfig(
-      navigatorKey: navigatorKey ?? this.navigatorKey,
-      routeHierarchy: routeHierarchy ?? this.routeHierarchy,
-      rootRoutes: rootRoutes ?? this.rootRoutes,
-      moduleHomes: moduleHomes ?? this.moduleHomes,
-      exitMessage: exitMessage ?? this.exitMessage,
-      exitDialogTitle: exitDialogTitle ?? this.exitDialogTitle,
-      exitDialogMessage: exitDialogMessage ?? this.exitDialogMessage,
-      doubleTapDuration: doubleTapDuration ?? this.doubleTapDuration,
-      debugMode: debugMode ?? this.debugMode,
-      customExitDialog: customExitDialog ?? this.customExitDialog,
-      customToast: customToast ?? this.customToast,
-      defaultFallbackRoute: defaultFallbackRoute ?? this.defaultFallbackRoute,
-    );
-  }
+    bool? nativeInterception,
+  }) =>
+      BackHandlerConfig(
+        navigatorKey: navigatorKey ?? this.navigatorKey,
+        routeHierarchy: routeHierarchy ?? this.routeHierarchy,
+        namedRouteHierarchy: namedRouteHierarchy ?? this.namedRouteHierarchy,
+        rootRoutes: rootRoutes ?? this.rootRoutes,
+        moduleHomes: moduleHomes ?? this.moduleHomes,
+        exitPolicy: exitPolicy ?? this.exitPolicy,
+        onRootBack: identical(onRootBack, _unset)
+            ? this.onRootBack
+            : onRootBack as FutureOr<void> Function(BuildContext)?,
+        exitMessage: exitMessage ?? this.exitMessage,
+        exitDialogTitle: exitDialogTitle ?? this.exitDialogTitle,
+        exitDialogMessage: exitDialogMessage ?? this.exitDialogMessage,
+        doubleTapDuration: doubleTapDuration ?? this.doubleTapDuration,
+        debugMode: debugMode ?? this.debugMode,
+        customExitDialog: identical(customExitDialog, _unset)
+            ? this.customExitDialog
+            : customExitDialog as Future<bool?> Function(BuildContext)?,
+        customToast: identical(customToast, _unset)
+            ? this.customToast
+            : customToast as void Function(BuildContext, String)?,
+        defaultFallbackRoute: defaultFallbackRoute ?? this.defaultFallbackRoute,
+        nativeInterception: nativeInterception ?? this.nativeInterception,
+      );
 }

@@ -1,3 +1,4 @@
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:go_router_back_handler/go_router_back_handler.dart';
@@ -33,6 +34,9 @@ class _MyAppState extends State<MyApp> {
         '/profile': '/home',
         '/settings': '/home',
         '/details': '/list',
+        // Pattern hierarchy: /user/42/edit -> /user/42 -> /users
+        '/user/:id/edit': '/user/:id',
+        '/user/:id': '/users',
 
         // Booking flow example
         '/checkout': '/cart',
@@ -109,6 +113,20 @@ class _MyAppState extends State<MyApp> {
           GoRoute(
             path: '/details',
             builder: (context, state) => const DetailsScreen(),
+          ),
+          GoRoute(
+            path: '/users',
+            builder: (context, state) => const UsersScreen(),
+          ),
+          GoRoute(
+            path: '/user/:id',
+            builder: (context, state) =>
+                UserScreen(id: state.pathParameters['id']!),
+          ),
+          GoRoute(
+            path: '/user/:id/edit',
+            builder: (context, state) =>
+                EditUserScreen(id: state.pathParameters['id']!),
           ),
         ],
       ),
@@ -398,6 +416,107 @@ class DetailsScreen extends StatelessWidget {
             SizedBox(height: 16),
             Text('Press back to go to List'),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class UsersScreen extends StatelessWidget {
+  const UsersScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Users')),
+      body: ListView(
+        children: [
+          for (final id in ['1', '2', '3'])
+            ListTile(
+              title: Text('User $id'),
+              // go() on purpose: no stack, so back must use the
+              // pattern hierarchy instead of pop().
+              onTap: () => context.go('/user/$id'),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class UserScreen extends StatelessWidget {
+  const UserScreen({super.key, required this.id});
+
+  final String id;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('User $id'),
+        // AppBar back behaves exactly like the system button.
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: GoRouterBackHandler.handleBack,
+        ),
+      ),
+      body: Center(
+        child: ElevatedButton(
+          onPressed: () => context.go('/user/$id/edit'),
+          child: const Text('Edit (guarded form)'),
+        ),
+      ),
+    );
+  }
+}
+
+class EditUserScreen extends StatefulWidget {
+  const EditUserScreen({super.key, required this.id});
+
+  final String id;
+
+  @override
+  State<EditUserScreen> createState() => _EditUserScreenState();
+}
+
+class _EditUserScreenState extends State<EditUserScreen> {
+  bool _dirty = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return BackGuard(
+      canPop: !_dirty,
+      onBack: () async {
+        if (!_dirty) return false; // let the handler navigate
+        final discard = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Discard changes?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Keep editing'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Discard'),
+              ),
+            ],
+          ),
+        );
+        if (discard == true && context.mounted) {
+          context.go('/user/${widget.id}');
+        }
+        return true; // handled here either way
+      },
+      child: Scaffold(
+        appBar: AppBar(title: Text('Edit user ${widget.id}')),
+        body: Padding(
+          padding: const EdgeInsets.all(16),
+          child: TextField(
+            decoration: const InputDecoration(labelText: 'Name'),
+            onChanged: (_) => setState(() => _dirty = true),
+          ),
         ),
       ),
     );

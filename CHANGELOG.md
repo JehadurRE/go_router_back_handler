@@ -5,6 +5,47 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-27
+
+### Added
+- Zero-config Android interception: the plugin is now ActivityAware and
+  registers a predictive-back `OnBackInvokedCallback` on API 33+ (key-event
+  interception below that). No `MainActivity` edit is needed, and back keeps
+  working on Android 16 / targetSdk 36 where `onBackPressed()` is no longer
+  dispatched. Dart arms/disarms it from `initialize`/`dispose`, so apps that
+  never initialize keep the platform default.
+- `dart run go_router_back_handler:install` codemod that removes the legacy
+  manual override from `MainActivity.kt` (idempotent, `--check` for CI).
+- `BackGuard` widget: per-screen async veto (unsaved changes, wizard steps),
+  consulted after modals and before popping.
+- Pattern hierarchy keys with parameter substitution
+  (`/user/:id/edit` -> `/user/:id`), trailing `*` wildcards, pattern root
+  routes, and `namedRouteHierarchy` for named/typed routes.
+- `ExitPolicy` enum (`doubleBackThenConfirm` default = 1.0 behaviour,
+  `doubleBack`, `confirm`, `exitImmediately`, `ignore`, `custom`).
+- Public `GoRouterBackHandler.handleBack()` returning a `BackDecision`,
+  plus a `decisions` stream and `isInitialized`.
+- CI workflow (format, analyze, tests on Flutter 3.27 + stable, example
+  analyze, codemod check), pub.dev topics and screenshot.
+
+### Fixed
+- Decision order: modal/sheet -> guard -> pop -> parent -> root policy.
+  A dialog on a root route now closes instead of showing the exit prompt,
+  and hierarchy `go()` no longer destroys a real stack (history, query,
+  `extra`, shell branches).
+- Presses are never swallowed: unhandled decisions and handler errors fall
+  back to the platform default; guard errors veto and are reported.
+- Re-entrant presses during an async decision are ignored instead of
+  stacking exit dialogs; back during the exit dialog closes it.
+- `BackHandlerConfig.copyWith` can clear nullable callbacks.
+- Android Gradle modernized (AGP 8.7.3, Kotlin 2.0.21, compileSdk 35,
+  Java 17, no legacy stdlib dependency).
+
+### Changed
+- Minimum Flutter raised to 3.27 (the code already used `withValues`) and
+  Dart to 3.4. `initialize(...)` is otherwise source-compatible with 1.0.x.
+- Honest docs: removed "battle-tested" / "full test coverage" claims.
+
 ## [1.0.3] - 2026-11-30
 
 ### Changed

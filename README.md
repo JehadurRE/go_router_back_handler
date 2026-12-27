@@ -1,86 +1,63 @@
 # go_router_back_handler
 
 [![pub package](https://img.shields.io/pub/v/go_router_back_handler.svg)](https://pub.dev/packages/go_router_back_handler)
+[![CI](https://github.com/JehadurRE/go_router_back_handler/actions/workflows/ci.yml/badge.svg)](https://github.com/JehadurRE/go_router_back_handler/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-A robust, production-ready back button handler for GoRouter that works on **all routes**, including root routes. Solves the PopScope limitation in GoRouter v13+ with native Android integration.
+**Zero-config Android back handling for GoRouter — root routes included.**
 
-## 🎯 Problem Solved
+Since GoRouter 13, `PopScope` does not fire on root routes
+([flutter#140869](https://github.com/flutter/flutter/issues/140869)), so the
+system back button exits the app from screens where you wanted a parent
+route, a guard, or an exit confirmation. This package intercepts the press
+in the plugin itself and decides what it means for your route tree.
 
-Starting with GoRouter v13+, `PopScope` doesn't work on root routes (see [Flutter issue #140869](https://github.com/flutter/flutter/issues/140869)). This package provides a reliable solution using native Android MethodChannel integration.
+![Back-press decision order](doc/assets/decision-flow.png)
 
-## ✨ Features
+## Why this one
 
-- ✅ **Works on ALL routes** - Including root routes where PopScope fails
-- ✅ **Smart route detection** - Automatically finds parent routes
-- ✅ **Customizable exit confirmation** - Beautiful default dialog with full customization
-- ✅ **Sequential flow support** - Perfect for registration/wizard flows
-- ✅ **Dynamic route handling** - Works with parameterized routes like `/user/:id`
-- ✅ **Zero configuration** - Works out of the box with sensible defaults
-- ✅ **Production tested** - Battle-tested in real-world applications
-- ✅ **Type-safe API** - Full Dart type safety
-- ✅ **Detailed logging** - Debug mode for troubleshooting
+- **No `MainActivity` edit.** The plugin registers a predictive-back
+  `OnBackInvokedCallback` on API 33+ and intercepts the back key below
+  that. Predictive back keeps working on Android 16 / targetSdk 36, where
+  the deprecated `onBackPressed()` override stops being dispatched.
+- **Correct decision order.** Dialogs and sheets close first, then
+  per-screen guards, then a real stack pops, then the parent route, then
+  your exit policy. A dialog on a root route no longer triggers the exit
+  prompt, and a real stack is never destroyed by a hierarchy `go()`.
+- **GoRouter-native parents.** Exact paths, `:param` patterns with
+  substitution (`/user/:id/edit` → `/user/:id`), named-route parents, and
+  module homes — for deep links and `go()` navigation with no stack.
+- **Never swallows a press.** If nothing handles it, the native side runs
+  the platform default. Errors are reported, not hidden.
+- **Observable.** `handleBack()` returns a `BackDecision`, and a
+  `decisions` stream emits every outcome for analytics and tests.
 
-## 📦 Installation
+Android only for now; iOS/web/desktop inputs are on the roadmap. The Dart
+decision logic is platform-independent, so behaviour will match when they
+land.
 
-Add to your `pubspec.yaml`:
+## Install
 
 ```yaml
 dependencies:
-  go_router_back_handler: ^1.0.3
+  go_router_back_handler: ^1.1.0
 ```
 
-Run:
+Requires Flutter ≥ 3.27, Dart ≥ 3.4, go_router ≥ 13 < 19.
 
-```bash
-flutter pub get
+### Upgrading from 1.0.x
+
+Delete the manual `onBackPressed()` override from `MainActivity.kt` — or
+let the codemod do it (idempotent, `--check` for CI):
+
+```sh
+dart run go_router_back_handler:install
 ```
 
-## 🚀 Quick Start
+Your `initialize(...)` call keeps working unchanged. Default exit
+behaviour is identical to 1.0.x.
 
-> **⚠️ IMPORTANT**: This package requires native Android code changes. You MUST update your `MainActivity.kt` file for the package to work. Without this step, the back button will not be intercepted.
-
-### 1. Update MainActivity.kt (REQUIRED)
-
-**Location:** `android/app/src/main/kotlin/com/yourcompany/yourapp/MainActivity.kt`
-
-Replace your `MainActivity.kt` with:
-
-```kotlin
-package com.yourcompany.yourapp
-
-import io.flutter.embedding.android.FlutterActivity
-import android.os.Bundle
-import io.flutter.plugin.common.MethodChannel
-
-class MainActivity : FlutterActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-    }
-    
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        flutterEngine?.dartExecutor?.binaryMessenger?.let { messenger ->
-            val channel = MethodChannel(messenger, "com.gorouter.back_handler/back_button")
-            channel.invokeMethod("onBackPressed", null, object : MethodChannel.Result {
-                override fun success(result: Any?) {
-                    // Flutter handled it
-                }
-                
-                override fun error(errorCode: String, errorMessage: String?, errorDetails: Any?) {
-                    this@MainActivity.finish()
-                }
-                
-                override fun notImplemented() {
-                    this@MainActivity.finish()
-                }
-            })
-        }
-    }
-}
-```
-
-### 2. Initialize in main.dart
+## Quick start
 
 ```dart
 import 'package:flutter/material.dart';
@@ -89,11 +66,8 @@ import 'package:go_router_back_handler/go_router_back_handler.dart';
 
 final rootNavigatorKey = GlobalKey<NavigatorState>();
 
-void main() {
-  runApp(MyApp());
-}
-
 class MyApp extends StatefulWidget {
+  const MyApp({super.key});
   @override
   State<MyApp> createState() => _MyAppState();
 }
@@ -102,14 +76,15 @@ class _MyAppState extends State<MyApp> {
   @override
   void initState() {
     super.initState();
-    
-    // Initialize the back button handler
     GoRouterBackHandler.initialize(
       navigatorKey: rootNavigatorKey,
       routeHierarchy: {
         '/profile': '/home',
         '/settings': '/home',
-        '/details': '/list',
+        '/user/:id': '/users',
+        '/user/:id/edit': '/user/:id',
+        '/register/step2': '/register/step1',
+        '/register/step3': '/register/step2',
       },
       rootRoutes: ['/', '/login', '/home'],
     );
@@ -126,211 +101,137 @@ class _MyAppState extends State<MyApp> {
     return MaterialApp.router(
       routerConfig: GoRouter(
         navigatorKey: rootNavigatorKey,
-        routes: [
-          // Your routes here
-        ],
+        routes: [/* ... */],
       ),
     );
   }
 }
 ```
 
-### 3. That's it! 🎉
+That's it. No native code, no manifest flags. (For the predictive-back
+*animation*, your app still needs
+`android:enableOnBackInvokedCallback="true"` in the manifest, as with any
+Flutter app; interception works either way.)
 
-Your back button now works intelligently on all routes.
+## How a press is decided
 
-## 📖 Usage Examples
+| Step | Condition | Result |
+| --- | --- | --- |
+| 1 | Dialog / bottom sheet / popup open | Close it (`modalClosed`) |
+| 2 | Active `BackGuard` vetoes | Stay (`guardVetoed`) |
+| 3 | Router can pop | Pop (`popped`) |
+| 4 | Parent route known | `go(parent)` (`navigatedToParent`) |
+| 5 | Root route | Exit policy (below) |
+| — | Unknown non-root route | `go(defaultFallbackRoute)` |
 
-### Basic Setup
+### Parent routes
 
 ```dart
-GoRouterBackHandler.initialize(
-  navigatorKey: rootNavigatorKey,
-);
+routeHierarchy: {
+  '/profile': '/home',            // exact
+  '/user/:id': '/users',          // pattern
+  '/user/:id/edit': '/user/:id',  // captured param reused
+  '/docs/*': '/docs',             // trailing wildcard
+},
+namedRouteHierarchy: {
+  'userDetails': '/users',        // by route name (typed routes too)
+},
+moduleHomes: {
+  '/list': '/home',               // module entry -> parent module
+},
 ```
 
-### Custom Route Hierarchy
+If no parent matches, a segment heuristic applies: `/user/123` goes to
+`/user` when `/user` is a known route.
+
+### Guards: unsaved changes, wizard steps
 
 ```dart
-GoRouterBackHandler.initialize(
-  navigatorKey: rootNavigatorKey,
-  routeHierarchy: {
-    // Authentication flow
-    '/login/otp': '/login',
-    '/register/step2': '/register/step1',
-    '/register/step3': '/register/step2',
-    
-    // App navigation
-    '/profile': '/home',
-    '/settings': '/home',
-    '/details': '/list',
-    
-    // Booking flow
-    '/checkout': '/cart',
-    '/payment': '/checkout',
-    '/confirmation': '/payment',
+BackGuard(
+  canPop: !formIsDirty,
+  onBack: () async {
+    if (!formIsDirty) return false; // continue normal handling
+    final discard = await showDiscardDialog(context);
+    if (discard) context.go('/user/$id');
+    return true; // handled here
   },
-  rootRoutes: ['/', '/login', '/home'],
-  moduleHomes: {
-    '/home': '/dashboard',
-    '/profile': '/dashboard',
-  },
-);
+  child: Form(...),
+)
 ```
 
-### Custom Exit Message
+Guards on covered routes are ignored; the newest active guard wins. A
+guard that throws vetoes the press and reports the error — it never exits
+the app and loses data.
+
+### Exit policy
 
 ```dart
 GoRouterBackHandler.initialize(
   navigatorKey: rootNavigatorKey,
-  exitMessage: 'Tap back again to exit',
-  exitDialogTitle: 'Exit App?',
-  exitDialogMessage: 'Are you sure you want to exit?',
+  exitPolicy: ExitPolicy.doubleBack, // hint, then exit
 );
 ```
 
-### Enable Debug Logging
+| Policy | Behaviour on a root route |
+| --- | --- |
+| `doubleBackThenConfirm` *(default)* | Hint, then confirmation dialog |
+| `doubleBack` | Hint, then exit |
+| `confirm` | Confirmation dialog every press |
+| `exitImmediately` | Exit, no UI |
+| `ignore` | Do nothing (kiosk mode) |
+| `custom` | Your `onRootBack` callback decides |
+
+Dialog title/message, hint text, double-tap window, and custom
+dialog/toast builders are all configurable in `initialize(...)`.
+
+### AppBar buttons and tests
 
 ```dart
-GoRouterBackHandler.initialize(
-  navigatorKey: rootNavigatorKey,
-  debugMode: true, // Shows detailed logs
-);
+leading: IconButton(
+  icon: const Icon(Icons.arrow_back),
+  onPressed: GoRouterBackHandler.handleBack,
+),
 ```
-
-## 🎨 Customization
-
-### Custom Exit Dialog
 
 ```dart
-GoRouterBackHandler.initialize(
-  navigatorKey: rootNavigatorKey,
-  customExitDialog: (context) async {
-    return await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Custom Exit Dialog'),
-        content: Text('Do you want to exit?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text('Exit'),
-          ),
-        ],
-      ),
-    );
-  },
-);
+final decision = await GoRouterBackHandler.handleBack();
+expect(decision, BackDecision.navigatedToParent);
+
+GoRouterBackHandler.decisions.listen(analytics.logBackDecision);
 ```
 
-### Custom Toast Widget
+## Process death
 
-```dart
-GoRouterBackHandler.initialize(
-  navigatorKey: rootNavigatorKey,
-  customToast: (context, message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
-  },
-);
-```
+Configuration lives only in Dart memory. If Android kills and restores the
+process, `main()` runs again and `initialize(...)` re-registers
+everything, including native interception. No restore step is needed.
 
-## 🔧 How It Works
+## Manual integration (opt-out)
 
-1. **Native Integration**: Intercepts back button at Android native level
-2. **MethodChannel**: Communicates with Flutter via platform channel
-3. **Smart Detection**: Analyzes current route and finds appropriate parent
-4. **Fallback Strategy**: 
-   - Check if root route → Show exit confirmation
-   - Find parent in hierarchy → Navigate to parent
-   - Try GoRouter's `canPop()` → Pop
-   - Fallback → Navigate to default route
+If your app must forward presses itself, pass
+`nativeInterception: false` and invoke the
+`com.gorouter.back_handler/back_button` channel's `onBackPressed` method
+from `MainActivity`. Dart replies `true` when it consumed the press;
+`false`, an error, or `notImplemented` means run your fallback.
 
-## 📱 Behavior
+## Example
 
-### Root Routes
-On root routes (/, /login, /home):
-- First back press: Shows toast "Press back again to exit"
-- Second back press (within 2s): Shows exit confirmation dialog
-- After 2s: Timer resets
+The [example app](example/lib/main.dart) covers auth/wizard flows, pattern
+hierarchy with `go()` navigation, a guarded edit form, and an AppBar back
+button wired to `handleBack()`.
 
-### Child Routes
-On child routes:
-- Navigates to parent route defined in hierarchy
-- Falls back to GoRouter's pop if no parent defined
+## Roadmap
 
-### Module Homes
-On module home routes:
-- Navigates to their parent module (e.g., /profile → /dashboard)
+- **1.2** — iOS edge-swipe, web browser back, desktop shortcuts through
+  the same decision core; all-platform example and live demo.
+- **2.0** — parent hierarchy auto-derived from the `GoRoute` tree,
+  StatefulShellRoute branch handling, deep-link parent synthesis.
 
-## 🐛 Troubleshooting
+## Contributing
 
-### Back button not working at all?
+Issues and PRs welcome. Run `flutter analyze lib test bin` and
+`flutter test` before sending.
 
-**Most common issue:** MainActivity.kt not updated
+## License
 
-1. ✅ **Verify MainActivity.kt is updated** with the code from Step 1
-2. ✅ **Check the channel name** is exactly `com.gorouter.back_handler/back_button`
-3. ✅ **Hot restart required**: Native code changes need full app restart (not hot reload)
-4. ✅ **Check package name**: Update `package com.yourcompany.yourapp` to match your app
-5. ✅ **Enable debug mode**: Set `debugMode: true` to see logs
-6. ✅ **Verify navigator key**: Ensure you're passing the correct `rootNavigatorKey`
-
-### Back button works but behavior is wrong?
-
-1. **Check route hierarchy**: Ensure parent routes are correctly defined
-2. **Check root routes**: Verify root routes list includes your exit routes
-3. **Enable debug logs**: Set `debugMode: true` to see navigation decisions
-
-### Exit dialog not showing?
-
-- Ensure the route is in `rootRoutes` list
-- Check if context has Scaffold ancestor
-- Try custom exit dialog for more control
-
-### App exits immediately without confirmation?
-
-- MainActivity.kt is not properly configured
-- Channel name mismatch between Kotlin and Dart
-- Navigator key not initialized before back button press
-
-### Does it survive Android killing the app in the background?
-
-Yes, with no extra setup. `routeHierarchy` and the rest of the config live only in Dart memory, and the native side stores nothing (`MainActivity` just forwards each back press over the MethodChannel). When Android kills the process and the user returns, a new Dart isolate starts, `main()` runs again, and the `GoRouterBackHandler.initialize()` call in your root widget's `initState()` registers everything again before the first back press can be handled.
-
-Which screen you land on after restore is decided by go_router, not this package (use `restorationScopeId` if you want the location restored). Whatever location you land on, the same hierarchy applies.
-
-## 🤝 Contributing
-
-Contributions are welcome! Please read our [contributing guide](https://github.com/JehadurRE/go_router_back_handler/blob/main/CONTRIBUTING.md).
-
-## 📄 License
-
-MIT License - see [LICENSE](https://github.com/JehadurRE/go_router_back_handler/blob/main/LICENSE) file for details.
-
-## 👨‍💻 Author
-
-**Md. Jehad** (Jehadur Rahman Emran)  
-Full Stack Developer & System Architect | Cloud Connect AI
-
-- 💼 GitHub: [@JehadurRE](https://github.com/JehadurRE)
-- 📧 Email: emran.jehadur@gmail.com
-- 🔗 LinkedIn: [linkedin.com/in/jehadurre](https://linkedin.com/in/jehadurre)
-
-*"Building digital solutions that empower developers through thoughtful design and robust engineering."*
-
-## 🙏 Acknowledgments
-
-- Inspired by the need to solve GoRouter's PopScope limitation
-- Built with ❤️ for the Flutter community
-
-## 📊 Stats
-
-- ⭐ Star this repo if you find it helpful!
-- 🐛 Report issues on [GitHub](https://github.com/JehadurRE/go_router_back_handler/issues)
-- 💡 Feature requests welcome!
+MIT — see [LICENSE](LICENSE).

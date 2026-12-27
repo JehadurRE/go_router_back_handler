@@ -1,14 +1,14 @@
 name: go_router_back_handler
-description: A robust back button handler for GoRouter that works on all routes including root routes. Solves the PopScope limitation with native Android integration.
-version: 1.0.3
+description: Zero-config Android back handling for GoRouter, root routes included. Predictive back, parent-route hierarchy, per-screen guards, and exit policies.
+version: 1.1.0
 homepage: https://github.com/JehadurRE/go_router_back_handler
 repository: https://github.com/JehadurRE/go_router_back_handler
 issue_tracker: https://github.com/JehadurRE/go_router_back_handler/issues
 documentation: https://github.com/JehadurRE/go_router_back_handler#readme
 
 environment:
-  sdk: '>=3.0.0 <4.0.0'
-  flutter: '>=3.10.0'
+  sdk: '>=3.4.0 <4.0.0'
+  flutter: '>=3.27.0'
 
 dependencies:
   flutter:
@@ -18,7 +18,18 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^4.0.0
+  flutter_lints: ^5.0.0
+
+topics:
+  - go-router
+  - navigation
+  - back-button
+  - predictive-back
+  - android
+
+screenshots:
+  - description: Back-press decision order
+    path: doc/assets/decision-flow.png
 
 flutter:
   plugin:
