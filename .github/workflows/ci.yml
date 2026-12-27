@@ -34,7 +34,7 @@ jobs:
         run: dart run go_router_back_handler:install --check --path example/android/app/src/main/kotlin/com/example/go_router_back_handler_example/MainActivity.kt
 
   android-example:
-    name: example APK (Kotlin compile check)
+    name: example APK (debug + release build check)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -51,6 +51,9 @@ jobs:
         run: |
           flutter pub get
           flutter build apk --debug
+      - name: Build example release APK (installable, debug-signed)
+        working-directory: example
+        run: flutter build apk --release
 
   web-example:
     name: example web (WASM build check)
