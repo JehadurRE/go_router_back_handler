@@ -136,6 +136,119 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     });
 
+    testWidgets(
+        'Alt+Left does not navigate while a TextField is focused '
+        '(Windows/Linux), and works again after unfocus', (tester) async {
+      for (final platform in [TargetPlatform.windows, TargetPlatform.linux]) {
+        debugDefaultTargetPlatformOverride = platform;
+        final key = GlobalKey<NavigatorState>();
+        final events = <BackEventInfo>[];
+        final focusNode = FocusNode();
+        addTearDown(focusNode.dispose);
+        _init(key, onBackEvent: events.add);
+        await tester.pumpWidget(_desktopApp(
+          key,
+          profileChild: Column(
+            children: [
+              const Text('profile'),
+              TextField(focusNode: focusNode),
+            ],
+          ),
+        ));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byType(TextField));
+        await tester.pump();
+        expect(focusNode.hasPrimaryFocus, isTrue, reason: '$platform');
+        expect(
+          FocusManager.instance.primaryFocus?.context
+              ?.findAncestorWidgetOfExactType<EditableText>(),
+          isNotNull,
+          reason: '$platform',
+        );
+
+        // Alt+Left is a caret shortcut while typing: no back
+        // navigation and no back event.
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('profile'), findsOneWidget, reason: '$platform');
+        expect(find.text('home'), findsNothing, reason: '$platform');
+        expect(events, isEmpty, reason: '$platform');
+
+        // Once focus leaves the field, the shortcut is back.
+        focusNode.unfocus();
+        await tester.pump();
+        await _pressCombo(
+          tester,
+          LogicalKeyboardKey.altLeft,
+          LogicalKeyboardKey.arrowLeft,
+        );
+        expect(find.text('home'), findsOneWidget, reason: '$platform');
+        expect(events, hasLength(1), reason: '$platform');
+        expect(events.single.source, BackEventSource.desktopShortcut);
+
+        await tester.pumpWidget(const SizedBox());
+        GoRouterBackHandler.dispose();
+      }
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets(
+        'Cmd+[ does not navigate while a TextField is focused '
+        '(macOS), and works again after unfocus', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      final key = GlobalKey<NavigatorState>();
+      final events = <BackEventInfo>[];
+      final focusNode = FocusNode();
+      addTearDown(focusNode.dispose);
+      _init(key, onBackEvent: events.add);
+      await tester.pumpWidget(_desktopApp(
+        key,
+        profileChild: Column(
+          children: [
+            const Text('profile'),
+            TextField(focusNode: focusNode),
+          ],
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      expect(focusNode.hasPrimaryFocus, isTrue);
+      expect(
+        FocusManager.instance.primaryFocus?.context
+            ?.findAncestorWidgetOfExactType<EditableText>(),
+        isNotNull,
+      );
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.bracketLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.bracketLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('profile'), findsOneWidget);
+      expect(find.text('home'), findsNothing);
+      expect(events, isEmpty);
+
+      focusNode.unfocus();
+      await tester.pump();
+      await _pressCombo(
+        tester,
+        LogicalKeyboardKey.metaLeft,
+        LogicalKeyboardKey.bracketLeft,
+      );
+      expect(find.text('home'), findsOneWidget);
+      expect(events, hasLength(1));
+      expect(events.single.source, BackEventSource.desktopShortcut);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
     testWidgets('plain and over-modified keys are not hijacked',
         (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.windows;

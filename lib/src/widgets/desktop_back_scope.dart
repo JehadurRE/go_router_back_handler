@@ -31,9 +31,10 @@ import '../models/back_event.dart';
 /// - **Keyboard:** Alt+Left on Windows/Linux and Cmd+[ on macOS
 ///   run the same back decision as the Android system button
 ///   (modal → `BackGuard` → pop → shell branch → parent → exit
-///   policy). Each behaviour can be turned off in
-///   `initialize(desktopShortcuts: false, ...)` or per scope
-///   below; all default to on.
+///   policy), except while a text field has focus, where the
+///   shortcut keeps its text-editing meaning. Each behaviour can
+///   be turned off in `initialize(desktopShortcuts: false, ...)`
+///   or per scope below; all default to on.
 /// - **Mouse:** the mouse back button (`kBackMouseButton`) runs
 ///   the same decision.
 /// - **Window close:** closing the window while any active
@@ -154,6 +155,18 @@ class _DesktopBackScopeState extends State<DesktopBackScope>
       _ => false,
     };
     if (!isBackShortcut) return false;
+    // While a text field has primary focus these combinations
+    // are text-editing shortcuts (Alt+Left moves the caret), so
+    // leave them to the field instead of navigating away
+    // mid-typing. Returning false lets the event continue to
+    // the focused EditableText.
+    final focusContext = FocusManager.instance.primaryFocus?.context;
+    if (focusContext != null &&
+        (focusContext.widget is EditableText ||
+            focusContext.findAncestorWidgetOfExactType<EditableText>() !=
+                null)) {
+      return false;
+    }
     unawaited(
       GoRouterBackHandler.handleBack(
         source: BackEventSource.desktopShortcut,
