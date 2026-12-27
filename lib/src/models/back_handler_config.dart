@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import 'back_decision.dart';
+import 'back_event.dart';
 import 'shell_back_policy.dart';
 
 /// Sentinel distinguishing "argument omitted" from "set to null"
@@ -33,6 +34,10 @@ class BackHandlerConfig {
     this.defaultFallbackRoute = '/',
     this.nativeInterception = true,
     this.shellBackPolicy = const ShellBackPolicy.none(),
+    this.onBackEvent,
+    this.desktopShortcuts = true,
+    this.mouseBackButton = true,
+    this.windowCloseGuard = true,
   });
 
   /// Navigator key for accessing the GoRouter context. Pass the same
@@ -123,10 +128,43 @@ class BackHandlerConfig {
   /// through to the hierarchy/fallback/exit policy.
   final ShellBackPolicy shellBackPolicy;
 
+  /// Observer called after every decided back press with the
+  /// press source, the location it arrived at, and the
+  /// [BackDecision] — for analytics or a debug overlay.
+  ///
+  /// Fires for system presses, `handleBack()` calls, desktop
+  /// shortcuts, the mouse back button, and window closes a
+  /// dirty `BackGuard` decided. An observer that throws is
+  /// reported through `FlutterError` and never changes the
+  /// decision.
+  final void Function(BackEventInfo event)? onBackEvent;
+
+  /// Whether `DesktopBackScope` treats Alt+Left (Windows/Linux)
+  /// and Cmd+[ (macOS) as back presses.
+  ///
+  /// Defaults to true; the scope itself is the opt-in on
+  /// desktop, so this only needs setting to false to keep the
+  /// scope for its other behaviours. A `DesktopBackScope`
+  /// constructor argument overrides this per scope.
+  final bool desktopShortcuts;
+
+  /// Whether `DesktopBackScope` treats the mouse back button
+  /// (`kBackMouseButton`) as a back press. Defaults to true;
+  /// see [desktopShortcuts] for how the scope opts in.
+  final bool mouseBackButton;
+
+  /// Whether `DesktopBackScope` guards desktop window close:
+  /// while any active `BackGuard` is dirty (`canPop: false`),
+  /// closing the window asks that guard first and is cancelled
+  /// when the guard vetoes. Defaults to true; see
+  /// [desktopShortcuts] for how the scope opts in.
+  final bool windowCloseGuard;
+
   /// Creates a copy with modified fields.
   ///
   /// Nullable callbacks ([onRootBack], [customExitDialog],
-  /// [customToast]) can be cleared by passing null explicitly.
+  /// [customToast], [onBackEvent]) can be cleared by passing
+  /// null explicitly.
   BackHandlerConfig copyWith({
     GlobalKey<NavigatorState>? navigatorKey,
     Map<String, String>? routeHierarchy,
@@ -147,6 +185,10 @@ class BackHandlerConfig {
     String? defaultFallbackRoute,
     bool? nativeInterception,
     ShellBackPolicy? shellBackPolicy,
+    Object? onBackEvent = _unset,
+    bool? desktopShortcuts,
+    bool? mouseBackButton,
+    bool? windowCloseGuard,
   }) =>
       BackHandlerConfig(
         navigatorKey: navigatorKey ?? this.navigatorKey,
@@ -175,5 +217,11 @@ class BackHandlerConfig {
         defaultFallbackRoute: defaultFallbackRoute ?? this.defaultFallbackRoute,
         nativeInterception: nativeInterception ?? this.nativeInterception,
         shellBackPolicy: shellBackPolicy ?? this.shellBackPolicy,
+        onBackEvent: identical(onBackEvent, _unset)
+            ? this.onBackEvent
+            : onBackEvent as void Function(BackEventInfo)?,
+        desktopShortcuts: desktopShortcuts ?? this.desktopShortcuts,
+        mouseBackButton: mouseBackButton ?? this.mouseBackButton,
+        windowCloseGuard: windowCloseGuard ?? this.windowCloseGuard,
       );
 }

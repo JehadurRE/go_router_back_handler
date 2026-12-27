@@ -51,7 +51,9 @@ enum BackDecision {
 /// except [custom] and [ignore] resolves to
 /// `BackDecision.ignored` there — `SystemNavigator.pop` is never
 /// called. Use [custom] to run your own root-back behaviour on
-/// those platforms.
+/// those platforms. On desktop the exit policies apply as on
+/// Android; closing the window itself is guarded separately by
+/// `DesktopBackScope` while a `BackGuard` is dirty.
 enum ExitPolicy {
   /// First press shows a hint, second press within
   /// `doubleTapDuration` shows a confirmation dialog.

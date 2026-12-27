@@ -5,6 +5,57 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-27
+
+### Added
+- Desktop support: the package now declares all six Flutter
+  platforms (Android, iOS, web, macOS, Windows, Linux). macOS,
+  Windows, and Linux are Dart-only plugin declarations (no native
+  code), mirroring iOS.
+- `DesktopBackScope` widget: on macOS/Windows/Linux, Alt+Left
+  (Windows/Linux) and Cmd+[ (macOS) and the mouse back button
+  (`kBackMouseButton`) run the same back decision as the Android
+  system button, and closing the window is guarded while any
+  active `BackGuard` is dirty (`canPop: false`) via
+  `didRequestAppExit` — the guard's `onBack` decides, a dirty
+  guard without `onBack` cancels the close. Esc keeps closing
+  dialogs through Flutter itself and is never treated as back.
+  The scope is a pass-through on Android/iOS/web. Each behaviour
+  defaults to on and can be disabled via
+  `initialize(desktopShortcuts: ..., mouseBackButton: ...,
+  windowCloseGuard: ...)` / `BackHandlerConfig`, or per scope.
+- Observability: optional `onBackEvent` observer
+  (`initialize(onBackEvent: ...)` / `BackHandlerConfig`) emitting
+  a `BackEventInfo` (source — `systemBack`, `handleBack`,
+  `desktopShortcut`, `mouseBackButton`, `windowClose` — location
+  at press time, and the `BackDecision`) after every decided
+  press, alongside the existing `decisions` stream. A throwing
+  observer is reported and never changes the decision.
+  `handleBack()` gained an optional `source` parameter for
+  custom inputs.
+- Example app wraps in `DesktopBackScope` and logs `onBackEvent`;
+  README documents the full six-platform matrix and links the
+  downloadable example APK and web demo bundle on GitHub
+  Releases.
+
+### Changed
+- `ShellBackPolicy.history()` contract documented exactly (the
+  behaviour is unchanged): it walks reverse tab-visit order
+  first — including from the home branch root back to the
+  previously visited tab — and runs the `ExitPolicy` only once
+  the visit history is exhausted. `backToHomeBranch()` remains
+  the policy whose home root applies the exit policy
+  immediately. A dedicated widget test pins the contract.
+
+### Fixed
+- `ShellRegistry` (internal, never documented) is no longer
+  exported from the public barrel; only `ShellBackScope` is.
+- `GoRouterBackHandler.dispose()` now actually calls
+  `ShellRegistry.reset()`, so re-initializing cannot switch
+  branches through a stale shell or walk stale tab-visit
+  history. A still-mounted `ShellBackScope` re-registers on its
+  next rebuild.
+
 ## [1.2.0] - 2026-12-27
 
 ### Added

@@ -293,6 +293,85 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     });
 
+    // The documented history() contract: reverse visit order
+    // comes first, even at the home branch root. Visiting
+    // 0 -> 1 and tapping back to tab 0 does not arm the exit
+    // policy; back switches to the previously visited tab, and
+    // only once the visit history is exhausted does the
+    // ExitPolicy run. (backToHomeBranch exits-policy at the
+    // home root immediately instead.)
+    testWidgets('at home root, walks history before exit policy',
+        (tester) async {
+      final key = GlobalKey<NavigatorState>();
+      GoRouterBackHandler.initialize(
+        navigatorKey: key,
+        shellBackPolicy: const ShellBackPolicy.history(),
+      );
+      await tester.pumpWidget(
+        MaterialApp.router(routerConfig: _shellRouter(key)),
+      );
+      await tester.pumpAndSettle();
+      await _tapTab(tester, 'Tab B');
+      await _tapTab(tester, 'Tab A');
+      expect(find.text('a root'), findsOneWidget);
+
+      // Home root, but history is not exhausted: switch to the
+      // previously visited branch instead of prompting to exit.
+      expect(
+        await GoRouterBackHandler.handleBack(),
+        BackDecision.switchedShellBranch,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('b root'), findsOneWidget);
+
+      expect(
+        await GoRouterBackHandler.handleBack(),
+        BackDecision.switchedShellBranch,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('a root'), findsOneWidget);
+
+      // History exhausted: now the exit policy runs.
+      expect(
+        await GoRouterBackHandler.handleBack(),
+        BackDecision.exitPrompted,
+      );
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('dispose clears shell registration and visit history',
+        (tester) async {
+      final key = GlobalKey<NavigatorState>();
+      GoRouterBackHandler.initialize(
+        navigatorKey: key,
+        shellBackPolicy: const ShellBackPolicy.history(),
+      );
+      await tester.pumpWidget(
+        MaterialApp.router(routerConfig: _shellRouter(key)),
+      );
+      await tester.pumpAndSettle();
+      await _tapTab(tester, 'Tab B');
+      await _tapTab(tester, 'Tab C');
+      expect(find.text('c root'), findsOneWidget);
+
+      // Dispose must reset the shell registry: after
+      // re-initializing (without the scope rebuilding), there
+      // is no registered shell or visit history left to walk,
+      // so history() falls back to the home branch instead of
+      // switching to the stale previously visited tab (B).
+      GoRouterBackHandler.dispose();
+      GoRouterBackHandler.initialize(
+        navigatorKey: key,
+        shellBackPolicy: const ShellBackPolicy.history(),
+      );
+      expect(
+        await GoRouterBackHandler.handleBack(),
+        BackDecision.switchedShellBranch,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('a root'), findsOneWidget);
+    });
+
     testWidgets('deep link into a branch falls back home', (tester) async {
       final key = GlobalKey<NavigatorState>();
       GoRouterBackHandler.initialize(

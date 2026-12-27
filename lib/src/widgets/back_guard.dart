@@ -42,6 +42,13 @@ class BackGuardRegistry {
       .map((registration) => registration.state)
       .where((state) => state.isActive)
       .toList();
+
+  /// Active guards holding unsaved state (`canPop: false`),
+  /// newest first. Consulted by the desktop window-close guard
+  /// in `DesktopBackScope`, mirroring the web `beforeunload`
+  /// arming condition.
+  static List<BackGuardState> get dirtyGuards =>
+      activeGuards.where((state) => state.isDirty).toList();
 }
 
 /// Vetoes or intercepts back presses for one screen.
@@ -75,6 +82,13 @@ class BackGuardRegistry {
 /// On web, while [canPop] is false (the form is dirty) the guard
 /// also arms the browser `beforeunload` confirmation, so closing
 /// or reloading the tab warns first. See [webBeforeUnload].
+///
+/// On desktop, while [canPop] is false the guard also protects
+/// window close when the app is wrapped in `DesktopBackScope`:
+/// closing the window runs [onBack] (return true to cancel the
+/// close, false to let it proceed — for example after the user
+/// confirms discarding changes), and a dirty guard without
+/// [onBack] cancels the close outright.
 class BackGuard extends StatefulWidget {
   /// Creates a guard around [child].
   const BackGuard({
@@ -185,6 +199,9 @@ class BackGuardState extends State<BackGuard> {
   /// is a no-op but the arming state still tracks dirtiness.
   @visibleForTesting
   bool get debugWebBeforeUnloadArmed => _beforeUnloadArmed;
+
+  /// Whether this guard holds unsaved state (`canPop: false`).
+  bool get isDirty => !widget.canPop;
 
   /// Whether this guard should be consulted right now.
   bool get isActive {
