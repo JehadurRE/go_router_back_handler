@@ -51,3 +51,18 @@ jobs:
         run: |
           flutter pub get
           flutter build apk --debug
+
+  web-example:
+    name: example web (WASM build check)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Build example for web (WASM)
+        working-directory: example
+        run: |
+          flutter pub get
+          flutter build web --wasm

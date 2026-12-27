@@ -4,13 +4,15 @@
 [![CI](https://github.com/JehadurRE/go_router_back_handler/actions/workflows/ci.yml/badge.svg)](https://github.com/JehadurRE/go_router_back_handler/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-**Zero-config Android back handling for GoRouter — root routes included.**
+**Back handling for GoRouter on Android, iOS, and web — root routes included.**
 
 Since GoRouter 13, `PopScope` does not fire on root routes
 ([flutter#140869](https://github.com/flutter/flutter/issues/140869)), so the
 system back button exits the app from screens where you wanted a parent
-route, a guard, or an exit confirmation. This package intercepts the press
-in the plugin itself and decides what it means for your route tree.
+route, a guard, or an exit confirmation. On Android this package
+intercepts the press in the plugin itself; on iOS and web the same
+decision core runs from `handleBack()` and guards. Either way it decides
+what back means for your route tree — including shell branches.
 
 ![Back-press decision order](doc/assets/decision-flow.png)
 
@@ -33,18 +35,36 @@ in the plugin itself and decides what it means for your route tree.
   module homes — for deep links and `go()` navigation with no stack.
 - **Never swallows a press.** If nothing handles it, the native side runs
   the platform default. Errors are reported, not hidden.
+- **Shell-aware.** `ShellBackPolicy` handles `StatefulShellRoute` tabs:
+  branch stack pops first, then back at a branch root returns to the home
+  tab (or walks tab history in reverse), then the exit policy at the home
+  tab root. Branch stacks are preserved via `goBranch`; no `onExit` is
+  installed on branch roots.
+- **Cross-platform.** Android presses are intercepted natively. iOS and
+  web run the same decision from AppBar `handleBack()` and `BackGuard`
+  (edge swipe, browser `beforeunload`), and the app is never exited
+  there. WASM-safe: `package:web` behind conditional imports, no
+  `dart:html`.
 - **Observable.** `handleBack()` returns a `BackDecision`, and a
   `decisions` stream emits every outcome for analytics and tests.
 
-Android only for now; iOS/web/desktop inputs are on the roadmap. The Dart
-decision logic is platform-independent, so behaviour will match when they
-land.
+### Platform matrix
+
+| Platform | Back input | Root-route behaviour |
+| --- | --- | --- |
+| Android | System button/gesture, intercepted by the plugin (predictive back included) | Exit policy (hint/dialog/exit) |
+| iOS | Edge swipe on pushed routes (`PopScope`/`BackGuard` veto); AppBar back via `handleBack()` for `go()` routes | Never exits; exit policies resolve to `ignored`, `ExitPolicy.custom` still runs |
+| Web | Browser back is the browser's (go_router history); AppBar back via `handleBack()`; dirty `BackGuard` arms `beforeunload` | Never exits; same as iOS |
+| Desktop | AppBar back via `handleBack()` | Exit policy |
+
+Desktop mouse/keyboard shortcuts are still on the roadmap; the decision
+core already runs there through `handleBack()`.
 
 ## Install
 
 ```yaml
 dependencies:
-  go_router_back_handler: ^1.1.0
+  go_router_back_handler: ^1.2.0
 ```
 
 Requires Flutter ≥ 3.27, Dart ≥ 3.4, go_router ≥ 13 < 19.
@@ -60,6 +80,17 @@ dart run go_router_back_handler:install
 
 Your `initialize(...)` call keeps working unchanged. Default exit
 behaviour is identical to 1.0.x.
+
+### Upgrading from 1.1.x
+
+1.2.0 is additive: `shellBackPolicy` defaults to
+`ShellBackPolicy.none()` (pre-1.2 behaviour) and
+`BackGuard.webBeforeUnload` defaults to on-while-dirty. One new
+`BackDecision.switchedShellBranch` value exists, so exhaustive
+`switch`es over `BackDecision` need a case for it. Two PopScope
+fixes change outcomes to the correct ones: a drawer/sheet on a
+`PopScope(canPop: false)` page now actually closes, and a pushed
+`PopScope(canPop: false)` route now vetoes instead of popping.
 
 ## Quick start
 
@@ -123,10 +154,18 @@ Flutter app; interception works either way.)
 | --- | --- | --- |
 | 1 | Dialog / sheet / drawer / popup open | Close it (`modalClosed`) |
 | 2 | Active `BackGuard` vetoes | Stay (`guardVetoed`) |
-| 3 | Router can pop | Pop (`popped`) |
-| 4 | Parent route known | `go(parent)` (`navigatedToParent`) |
-| 5 | Root route | Exit policy (below) |
+| 3 | Router/branch can pop | Pop (`popped`); `PopScope(canPop: false)` vetoes (`guardVetoed`) |
+| 4 | Shell branch root + `ShellBackPolicy` | Switch branch (`switchedShellBranch`), or exit policy at the home root |
+| 5 | Parent route known | `go(parent)` (`navigatedToParent`) |
+| 6 | Root route | Exit policy (below) |
 | — | Unknown non-root route | `go(defaultFallbackRoute)` |
+
+Drawers and persistent bottom sheets close even when the page is wrapped
+in `PopScope(canPop: false)` — the overlay closes, the guard stays armed
+for the next press. A `PopScope(canPop: false)` on a *pushed* route
+vetoes the pop. On a root/`go()` route `PopScope` still cannot fire
+(that is the GoRouter limitation this package exists for); use
+`BackGuard` there.
 
 ### Parent routes
 
@@ -148,6 +187,78 @@ moduleHomes: {
 If no parent matches, a segment heuristic applies: `/user/123` goes to
 `/user` when `/user` is a known route.
 
+### Shell tabs: `StatefulShellRoute` / `ShellRoute`
+
+```dart
+GoRouterBackHandler.initialize(
+  navigatorKey: rootNavigatorKey,
+  shellBackPolicy: const ShellBackPolicy.backToHomeBranch(),
+  // or: const ShellBackPolicy.history() — back walks tab visits
+  // in reverse (0 -> 1 -> 2 goes back 2 -> 1 -> 0)
+);
+
+StatefulShellRoute.indexedStack(
+  branches: [/* ... */],
+  builder: (context, state, navigationShell) => ShellBackScope(
+    navigationShell: navigationShell,
+    child: Scaffold(
+      body: navigationShell,
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: navigationShell.currentIndex,
+        onDestinationSelected: navigationShell.goBranch,
+        destinations: [/* ... */],
+      ),
+    ),
+  ),
+)
+```
+
+Back inside a branch pops the branch stack first. At a non-home branch
+root it switches to the home branch (`homeBranchIndex`, default 0) — or
+the previously visited branch under `history()` — preserving every
+branch's stack through `goBranch`. At the home branch root the exit
+policy applies. Guards and dialogs in offstage branches are never
+consulted, and no `onExit` is installed on branch roots.
+
+`ShellBackScope` is the supported integration. Without it the handler
+infers the active branch from the route match and switches by location
+(the target branch lands on its initial location instead of restoring
+its stack, and `history()` falls back to the home branch). Plain
+`ShellRoute` nested stacks pop at step 3 as usual; there are no
+branches to switch.
+
+### iOS and web
+
+There is no system back button to intercept on iOS or web, so wire the
+same decision in explicitly:
+
+```dart
+AppBar(
+  leading: IconButton(
+    icon: const Icon(Icons.arrow_back),
+    // Parent route / guard / shell branch / exit policy —
+    // identical to the Android system button, including on
+    // go()-navigated routes with no stack to pop.
+    onPressed: GoRouterBackHandler.handleBack,
+  ),
+)
+```
+
+- **iOS edge swipe** works on pushed routes through Flutter itself;
+  wrap the screen in `BackGuard` (or `PopScope`) with `canPop: false`
+  while dirty and the swipe is vetoed. For `go()` routes with no stack,
+  the AppBar button above is the back affordance.
+- **Web browser back** belongs to the browser and go_router's history;
+  this package does not fight it. AppBar back runs the decision, and a
+  dirty `BackGuard` additionally arms the browser `beforeunload`
+  confirmation so closing/reloading the tab warns first
+  (`webBeforeUnload: false` opts out). Browsers show their own prompt
+  text, and only after the user has interacted with the page.
+- **Never exits:** on iOS and web `SystemNavigator.pop` is never called
+  and exit policies resolve to `BackDecision.ignored` (no hint, no
+  dialog). `ExitPolicy.custom` still runs if you want your own
+  root-back behaviour there.
+
 ### Guards: unsaved changes, wizard steps
 
 ```dart
@@ -163,9 +274,11 @@ BackGuard(
 )
 ```
 
-Guards on covered routes are ignored; the newest active guard wins. A
-guard that throws vetoes the press and reports the error — it never exits
-the app and loses data.
+Guards on covered routes and in offstage shell branches are ignored;
+the newest active guard wins. A guard that throws vetoes the press and
+reports the error — it never exits the app and loses data. On web, a
+dirty guard (`canPop: false`) also arms `beforeunload` by default; see
+`webBeforeUnload`.
 
 ### Exit policy
 
@@ -222,15 +335,17 @@ from `MainActivity`. Dart replies `true` when it consumed the press;
 ## Example
 
 The [example app](example/lib/main.dart) covers auth/wizard flows, pattern
-hierarchy with `go()` navigation, a guarded edit form, and an AppBar back
-button wired to `handleBack()`.
+hierarchy with `go()` navigation, a guarded edit form, AppBar back wired
+to `handleBack()`, and a `StatefulShellRoute` tabs demo (home/search/
+guarded-form branches). It builds for Android and web
+(`flutter build web --wasm`).
 
 ## Roadmap
 
-- **1.2** — iOS edge-swipe, web browser back, desktop shortcuts through
-  the same decision core; all-platform example and live demo.
+- **1.3** — desktop mouse-back / Alt+Left shortcuts through the same
+  decision core; live web demo.
 - **2.0** — parent hierarchy auto-derived from the `GoRoute` tree,
-  StatefulShellRoute branch handling, deep-link parent synthesis.
+  deep-link parent synthesis.
 
 ## Contributing
 

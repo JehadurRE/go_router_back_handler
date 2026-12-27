@@ -1,6 +1,6 @@
 name: go_router_back_handler
-description: Zero-config Android back handling for GoRouter, root routes included. Predictive back, parent-route hierarchy, per-screen guards, and exit policies.
-version: 1.1.0
+description: Back handling for GoRouter on Android, iOS, and web, root routes included. Predictive back, shell branch policies, parent-route hierarchy, per-screen guards, and exit policies.
+version: 1.2.0
 homepage: https://github.com/JehadurRE/go_router_back_handler
 repository: https://github.com/JehadurRE/go_router_back_handler
 issue_tracker: https://github.com/JehadurRE/go_router_back_handler/issues
@@ -13,7 +13,10 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_web_plugins:
+    sdk: flutter
   go_router: '>=13.0.0 <19.0.0'
+  web: ^1.1.0
 
 dev_dependencies:
   flutter_test:
@@ -26,6 +29,8 @@ topics:
   - back-button
   - predictive-back
   - android
+  - ios
+  - web
 
 screenshots:
   - description: Back-press decision order
@@ -37,3 +42,9 @@ flutter:
       android:
         package: com.gorouter.back_handler
         pluginClass: GoRouterBackHandlerPlugin
+      ios:
+        dartPluginClass: GoRouterBackHandlerIos
+        dartFileName: src/platform/go_router_back_handler_ios.dart
+      web:
+        pluginClass: GoRouterBackHandlerWeb
+        fileName: src/web/go_router_back_handler_web.dart

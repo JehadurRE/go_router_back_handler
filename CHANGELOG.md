@@ -5,6 +5,51 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-27
+
+### Added
+- Shell branch policies for `StatefulShellRoute`:
+  `ShellBackPolicy.backToHomeBranch({homeBranchIndex})`,
+  `ShellBackPolicy.history()` (reverse tab-visit order), and
+  `ShellBackPolicy.none()` (the default, pre-1.2 behaviour), configured
+  via `initialize(shellBackPolicy: ...)` / `BackHandlerConfig`.
+  Wrap the shell in the new `ShellBackScope` widget so branches switch
+  through `goBranch` with their stacks preserved; without it the active
+  branch is inferred from the route match and switching falls back to
+  the branch's initial location. Back inside a branch still pops the
+  branch stack first, the home branch root falls through to the exit
+  policy, offstage-branch guards/dialogs are never consulted, and no
+  `onExit` is installed on branch roots. New
+  `BackDecision.switchedShellBranch` (exhaustive switches over
+  `BackDecision` need a case for it). Plain `ShellRoute` nested
+  navigators now own their modals and pop stack in the decision too.
+- iOS support (`platform:ios`): Dart-only plugin declaration, no native
+  code. AppBar back via `handleBack()` runs the full decision on
+  `go()`-navigated routes; edge swipe on pushed routes is vetoed by
+  `BackGuard`/`PopScope` while dirty. The handler never calls
+  `SystemNavigator.pop` on iOS and exit policies resolve to
+  `BackDecision.ignored` there (`ExitPolicy.custom` still runs).
+- Web support (`platform:web`, WASM-ready): web plugin declaration,
+  `package:web` behind `dart.library.js_interop` conditional imports
+  (never `dart:html`). `BackGuard.webBeforeUnload` (default true) arms
+  the browser `beforeunload` confirmation while the guard is dirty and
+  detaches it when clean, disabled, offstage, or disposed. The handler
+  never exits on web. Example app gains `example/web/` and CI builds it
+  with `flutter build web --wasm`.
+- Example: `StatefulShellRoute` tabs demo (home/search/guarded-form
+  branches) alongside the existing flows.
+
+### Fixed
+- Drawer or persistent bottom sheet on a page wrapped in
+  `PopScope(canPop: false)` now actually closes (local-history entry
+  consumed directly) instead of staying open while reporting
+  `modalClosed`. The page guard stays armed for the next press.
+- Pushed route wrapped in `PopScope(canPop: false)` now vetoes the
+  pop (`guardVetoed`, `onPopInvokedWithResult(false)` fires) instead
+  of being force-popped by `GoRouter.pop()`; pops go through
+  `Navigator.maybePop()` on the correct (branch or root) navigator
+  and are verified before reporting `popped`.
+
 ## [1.1.0] - 2026-12-27
 
 ### Added
@@ -123,8 +168,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Roadmap
 
 ### Planned
-- iOS support (future release)
-- Web support (future release)
-- Additional customization options
-- Performance optimizations
-- More example apps
+- Desktop mouse-back / keyboard shortcuts
+- Parent hierarchy auto-derived from the GoRoute tree (2.0)

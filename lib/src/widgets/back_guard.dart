@@ -6,6 +6,8 @@ import 'dart:async';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
+import '../web/before_unload.dart';
+
 /// One registered guard, kept in registration order.
 class BackGuardRegistration {
   /// Creates a registration. Internal to the package.
@@ -59,9 +61,20 @@ class BackGuardRegistry {
 /// ```
 ///
 /// Decision order in the handler is: modal/sheet first, then the
-/// newest active [BackGuard], then router pop, then parent route,
-/// then the root exit policy. A guard on a route that is not
-/// current (covered by another route) is ignored.
+/// newest active [BackGuard], then router pop, then shell branch
+/// policy, then parent route, then the root exit policy. A guard
+/// on a route that is not current (covered by another route, or
+/// in an offstage shell branch) is ignored.
+///
+/// On iOS this is also the edge-swipe story: wrap the screen in a
+/// [BackGuard] (or a `PopScope`) and the swipe is vetoed while
+/// [canPop] is false; for `go()`-navigated routes with no stack,
+/// wire the AppBar back button to
+/// `GoRouterBackHandler.handleBack()`.
+///
+/// On web, while [canPop] is false (the form is dirty) the guard
+/// also arms the browser `beforeunload` confirmation, so closing
+/// or reloading the tab warns first. See [webBeforeUnload].
 class BackGuard extends StatefulWidget {
   /// Creates a guard around [child].
   const BackGuard({
@@ -70,6 +83,7 @@ class BackGuard extends StatefulWidget {
     this.canPop = true,
     this.onBack,
     this.enabled = true,
+    this.webBeforeUnload = true,
   });
 
   /// The guarded subtree.
@@ -90,6 +104,18 @@ class BackGuard extends StatefulWidget {
   /// Disabled guards are ignored entirely.
   final bool enabled;
 
+  /// On web, warn before the tab is closed or reloaded while
+  /// this guard is dirty ([canPop] is false).
+  ///
+  /// Defaults to true, so a dirty form is protected with no extra
+  /// wiring; the browser shows its own confirmation text (custom
+  /// messages are ignored by modern browsers, and the prompt only
+  /// appears after the user has interacted with the page). The
+  /// listener is detached as soon as the guard is clean, disabled,
+  /// in an offstage shell branch, or disposed — it never leaks.
+  /// Set to false to opt out. No-op on non-web platforms.
+  final bool webBeforeUnload;
+
   @override
   State<BackGuard> createState() => BackGuardState();
 }
@@ -97,6 +123,9 @@ class BackGuard extends StatefulWidget {
 /// State for [BackGuard]. Public only so the registry can type it.
 class BackGuardState extends State<BackGuard> {
   late final BackGuardRegistration _registration;
+  Object? _beforeUnloadHandle;
+  bool _beforeUnloadArmed = false;
+  bool _tickerEnabled = true;
 
   @override
   void initState() {
@@ -105,14 +134,61 @@ class BackGuardState extends State<BackGuard> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Offstage shell branches run with TickerMode disabled; a
+    // guard there must neither veto back nor hold the browser
+    // beforeunload prompt for a tab the user is not looking at.
+    // TickerMode.of is deprecated on newer Flutter in favour of
+    // valuesOf, which older supported versions do not have.
+    // ignore: deprecated_member_use
+    _tickerEnabled = TickerMode.of(context);
+    _syncBeforeUnload();
+  }
+
+  @override
+  void didUpdateWidget(BackGuard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncBeforeUnload();
+  }
+
+  @override
   void dispose() {
+    _disarmBeforeUnload();
     BackGuardRegistry.unregister(_registration);
     super.dispose();
   }
 
+  void _syncBeforeUnload() {
+    final wanted = mounted &&
+        widget.enabled &&
+        widget.webBeforeUnload &&
+        !widget.canPop &&
+        _tickerEnabled;
+    if (wanted && !_beforeUnloadArmed) {
+      _beforeUnloadHandle = addBeforeUnloadListener();
+      _beforeUnloadArmed = true;
+    } else if (!wanted && _beforeUnloadArmed) {
+      _disarmBeforeUnload();
+    }
+  }
+
+  void _disarmBeforeUnload() {
+    if (!_beforeUnloadArmed) return;
+    removeBeforeUnloadListener(_beforeUnloadHandle);
+    _beforeUnloadHandle = null;
+    _beforeUnloadArmed = false;
+  }
+
+  /// Whether the web `beforeunload` guard is currently armed.
+  /// Exposed for tests; on non-web platforms the listener itself
+  /// is a no-op but the arming state still tracks dirtiness.
+  @visibleForTesting
+  bool get debugWebBeforeUnloadArmed => _beforeUnloadArmed;
+
   /// Whether this guard should be consulted right now.
   bool get isActive {
-    if (!mounted || !widget.enabled) return false;
+    if (!mounted || !widget.enabled || !_tickerEnabled) return false;
     if (widget.canPop && widget.onBack == null) return false;
     final route = ModalRoute.of(context);
     return route == null || route.isCurrent;

@@ -8,7 +8,11 @@ This example demonstrates how to use the `go_router_back_handler` package in a F
 2. **Sequential Flow Navigation** - Registration steps (Step 1 → Step 2 → Step 3)
 3. **Parent-Child Navigation** - Profile/Settings → Home, Details → List
 4. **Module Navigation** - List → Home → Root
-5. **Debug Logging** - See detailed logs in console
+5. **Shell Tabs** - StatefulShellRoute branches with
+   `ShellBackPolicy.backToHomeBranch()` and a guarded form tab
+6. **Web** - the same example builds for web (`flutter build web
+   --wasm`); a dirty form warns before the tab closes/reloads
+7. **Debug Logging** - See detailed logs in console
 
 ## Running the Example
 
@@ -48,6 +52,13 @@ This example demonstrates how to use the `go_router_back_handler` package in a F
 - Go to **List** → Press back → Goes to Home
 - From **Home** → Press back → Shows exit confirmation
 
+### Shell Tabs (Home → Shell tabs demo)
+- Home tab → **Open detail (push)** → Press back → branch stack pops
+- Search/Form tab root → Press back → switches to the Home tab
+- Home tab root → Press back → exit policy
+- Type in the Form tab → Press back → discard confirmation; on
+  web, closing/reloading the tab also warns while dirty
+
 ## MainActivity Configuration
 
 None. Since 1.1.0 the plugin intercepts back presses itself
@@ -72,13 +83,9 @@ either way.
 The example has debug mode enabled. Check your console to see detailed logs:
 
 ```
-✅ GoRouterBackHandler initialized
-   Root routes: [/, /login, /home]
-   Route hierarchy: 8 routes
-🔙 BACK BUTTON PRESSED
-   📍 Current: /profile
-   ⬆️  Parent found: /home
-   ➡️  Navigating to parent
+GoRouterBackHandler: initialized (rootRoutes: [/, /login, /home], ...)
+GoRouterBackHandler: back pressed at /profile
+GoRouterBackHandler: decision: navigatedToParent
 ```
 
 ## Learn More

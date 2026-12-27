@@ -24,14 +24,21 @@
 /// ```
 ///
 /// Each press is decided in order: close modal/sheet, ask the
-/// newest active [BackGuard], pop a real stack, go to the parent
+/// newest active [BackGuard], pop a real stack, apply the
+/// [ShellBackPolicy] at a shell branch root, go to the parent
 /// route, then apply the root [ExitPolicy]. The outcome is
 /// available from `GoRouterBackHandler.handleBack` and the
 /// `GoRouterBackHandler.decisions` stream.
+///
+/// Android presses arrive natively. On iOS and web, call
+/// `GoRouterBackHandler.handleBack` from AppBar back buttons —
+/// the same decision runs, and the app is never exited there.
 library;
 
 export 'src/go_router_back_handler_service.dart';
 export 'src/models/back_decision.dart';
 export 'src/models/back_handler_config.dart';
+export 'src/models/shell_back_policy.dart';
 export 'src/widgets/back_guard.dart';
 export 'src/widgets/default_exit_dialog.dart';
+export 'src/widgets/shell_back_scope.dart';
