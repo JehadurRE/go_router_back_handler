@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show AppExitResponse;
 
 // Kept on package:flutter/material.dart (deprecated since Flutter
 // 3.47 in favour of package:material_ui) so the package still
@@ -11,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import 'models/back_decision.dart';
+import 'models/back_event.dart';
 import 'models/back_handler_config.dart';
 import 'models/shell_back_policy.dart';
 import 'widgets/back_guard.dart';
@@ -28,6 +30,13 @@ import 'widgets/shell_back_scope.dart';
 /// routes, and rely on `BackGuard.webBeforeUnload` for the
 /// browser tab-close warning. The handler never exits the app
 /// on iOS or web.
+///
+/// On desktop (macOS, Windows, Linux) wrap the app in
+/// `DesktopBackScope`: Alt+Left (Windows/Linux), Cmd+[ (macOS),
+/// and the mouse back button run the same decision, and closing
+/// the window is guarded while a `BackGuard` is dirty. Esc
+/// keeps closing dialogs through Flutter itself and is never
+/// treated as back.
 ///
 /// Since 1.1 the Android plugin intercepts presses itself
 /// (predictive-back callback on API 33+, with key-event
@@ -96,6 +105,13 @@ class GoRouterBackHandler {
   /// presses itself; delete any manual `onBackPressed` override
   /// left over from pre-1.1 integration, or run
   /// `dart run go_router_back_handler:install` to remove it.
+  ///
+  /// [onBackEvent] observes every decided press (source,
+  /// location, decision) for analytics or a debug overlay.
+  /// [desktopShortcuts], [mouseBackButton], and
+  /// [windowCloseGuard] configure `DesktopBackScope` on
+  /// macOS/Windows/Linux; all default to true, and the scope
+  /// widget is the opt-in.
   static void initialize({
     required GlobalKey<NavigatorState> navigatorKey,
     Map<String, String> routeHierarchy = const {},
@@ -116,6 +132,10 @@ class GoRouterBackHandler {
     String defaultFallbackRoute = '/',
     bool nativeInterception = true,
     ShellBackPolicy shellBackPolicy = const ShellBackPolicy.none(),
+    void Function(BackEventInfo event)? onBackEvent,
+    bool desktopShortcuts = true,
+    bool mouseBackButton = true,
+    bool windowCloseGuard = true,
   }) {
     _config = BackHandlerConfig(
       navigatorKey: navigatorKey,
@@ -137,6 +157,10 @@ class GoRouterBackHandler {
       defaultFallbackRoute: defaultFallbackRoute,
       nativeInterception: nativeInterception,
       shellBackPolicy: shellBackPolicy,
+      onBackEvent: onBackEvent,
+      desktopShortcuts: desktopShortcuts,
+      mouseBackButton: mouseBackButton,
+      windowCloseGuard: windowCloseGuard,
     );
     _platform.setMethodCallHandler(_handleMethodCall);
     unawaited(_setNativeEnabled(nativeInterception));
@@ -152,7 +176,16 @@ class GoRouterBackHandler {
   /// the system button, and in tests. Returns what was decided;
   /// [BackDecision.notHandled] means nothing consumed the press
   /// (not initialized, or no navigator context yet).
-  static Future<BackDecision> handleBack() => _decide();
+  ///
+  /// [source] labels the press in the `onBackEvent` observer;
+  /// custom inputs (a gamepad button, a voice command) can pass
+  /// their own, and `DesktopBackScope` passes
+  /// [BackEventSource.desktopShortcut] /
+  /// [BackEventSource.mouseBackButton] for its inputs.
+  static Future<BackDecision> handleBack({
+    BackEventSource source = BackEventSource.handleBack,
+  }) =>
+      _decide(source);
 
   /// Disposes the handler and restores the platform default back
   /// behaviour. Call from the root widget's `dispose`.
@@ -164,13 +197,20 @@ class GoRouterBackHandler {
     _lastBackPressTime = null;
     _handling = false;
     _exitDialogShowing = false;
+    // Drop the registered shell and its tab-visit history too:
+    // a later initialize() must not switch branches through a
+    // shell registered before dispose, or walk stale history.
+    // A still-mounted ShellBackScope re-registers on its next
+    // rebuild.
+    ShellRegistry.reset();
     _platform.setMethodCallHandler(null);
     unawaited(_setNativeEnabled(false));
     if (wasDebug) debugPrint('GoRouterBackHandler disposed');
   }
 
-  /// Current configuration, for testing.
-  @visibleForTesting
+  /// Current configuration, or null before [initialize] /
+  /// after [dispose]. `DesktopBackScope` reads its defaults
+  /// from here; apps can use it to inspect the active setup.
   static BackHandlerConfig? get config => _config;
 
   static void _log(String message) {
@@ -197,28 +237,35 @@ class GoRouterBackHandler {
       throw MissingPluginException('GoRouterBackHandler is not '
           'initialized');
     }
-    final decision = await _decide();
+    final decision = await _decide(BackEventSource.systemBack);
     // True = consumed. False tells native to run its fallback, so
     // a press is never silently swallowed.
     return decision != BackDecision.notHandled;
   }
 
-  static Future<BackDecision> _decide() async {
+  static Future<BackDecision> _decide(BackEventSource source) async {
     final config = _config;
     if (config == null) return BackDecision.notHandled;
+    // Location at press time, before any navigation, for the
+    // onBackEvent observer.
+    final location = _currentLocation(config);
     if (_handling) {
       _log('re-entrant press ignored');
-      return _emit(BackDecision.ignored);
+      return _emit(BackDecision.ignored, source: source, location: location);
     }
     final context = config.navigatorKey.currentContext;
     if (context == null) {
       _log('navigator context is null; not handled');
-      return _emit(BackDecision.notHandled);
+      return _emit(
+        BackDecision.notHandled,
+        source: source,
+        location: location,
+      );
     }
     _handling = true;
     try {
       final decision = await _decideInner(config, context);
-      return _emit(decision);
+      return _emit(decision, source: source, location: location);
     } catch (error, stackTrace) {
       // Never swallow: report, then let the native side fall back.
       FlutterError.reportError(
@@ -229,16 +276,126 @@ class GoRouterBackHandler {
           context: ErrorDescription('while handling a back press'),
         ),
       );
-      return _emit(BackDecision.notHandled);
+      return _emit(
+        BackDecision.notHandled,
+        source: source,
+        location: location,
+      );
     } finally {
       _handling = false;
     }
   }
 
-  static BackDecision _emit(BackDecision decision) {
+  /// The router URI right now, or null when no navigator/router
+  /// is available yet. Never throws: observability must not
+  /// break the decision it observes.
+  static String? _currentLocation(BackHandlerConfig config) {
+    try {
+      final context = config.navigatorKey.currentContext;
+      if (context == null) return null;
+      return GoRouter.of(context)
+          .routerDelegate
+          .currentConfiguration
+          .uri
+          .toString();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static BackDecision _emit(
+    BackDecision decision, {
+    required BackEventSource source,
+    required String? location,
+  }) {
     _log('decision: ${decision.name}');
     if (!_decisions.isClosed) _decisions.add(decision);
+    final observer = _config?.onBackEvent;
+    if (observer != null) {
+      try {
+        observer(
+          BackEventInfo(
+            source: source,
+            location: location,
+            decision: decision,
+          ),
+        );
+      } catch (error, stackTrace) {
+        // A throwing observer (analytics, overlay) must not
+        // change or swallow the decision it observed.
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: error,
+            stack: stackTrace,
+            library: 'go_router_back_handler',
+            context: ErrorDescription('in the onBackEvent observer'),
+          ),
+        );
+      }
+    }
     return decision;
+  }
+
+  /// Decides a desktop window-close request. Internal: called
+  /// by `DesktopBackScope` from `didRequestAppExit`.
+  ///
+  /// While any active `BackGuard` is dirty (`canPop: false`),
+  /// the newest dirty guard decides, exactly as for a back
+  /// press: its `onBack` returning true (or a dirty guard with
+  /// no `onBack`) cancels the close; `onBack` returning false
+  /// — the user confirmed discarding — lets the window close.
+  /// With no dirty guard the close proceeds untouched and no
+  /// back event is emitted.
+  static Future<AppExitResponse> handleWindowCloseRequest() async {
+    final config = _config;
+    if (config == null) return AppExitResponse.exit;
+    if (_handling || _exitDialogShowing) {
+      // A decision (or the exit dialog) is already on screen;
+      // do not close the window out from under it.
+      return AppExitResponse.cancel;
+    }
+    final dirtyGuards = BackGuardRegistry.dirtyGuards;
+    if (dirtyGuards.isEmpty) return AppExitResponse.exit;
+    final location = _currentLocation(config);
+    _handling = true;
+    try {
+      for (final guard in dirtyGuards) {
+        bool consumed;
+        try {
+          consumed = await guard.handle();
+        } catch (error, stackTrace) {
+          // Same rule as a back press: a throwing guard vetoes
+          // and is reported; it never loses the user's data.
+          FlutterError.reportError(
+            FlutterErrorDetails(
+              exception: error,
+              stack: stackTrace,
+              library: 'go_router_back_handler',
+              context: ErrorDescription(
+                'in a BackGuard onBack during window close',
+              ),
+            ),
+          );
+          consumed = true;
+        }
+        if (consumed) {
+          _emit(
+            BackDecision.guardVetoed,
+            source: BackEventSource.windowClose,
+            location: location,
+          );
+          return AppExitResponse.cancel;
+        }
+      }
+      _emit(
+        BackDecision.exited,
+        source: BackEventSource.windowClose,
+        location: location,
+      );
+      return AppExitResponse.exit;
+    } finally {
+      _handling = false;
+    }
   }
 
   static Future<BackDecision> _decideInner(
@@ -314,7 +471,9 @@ class GoRouterBackHandler {
     if (!context.mounted) return BackDecision.notHandled;
 
     // 4. Shell branch root: switch branch, or fall through to
-    // the exit policy at the home branch root.
+    // the exit policy when the policy has nowhere to switch
+    // (home root under backToHomeBranch; visit history
+    // exhausted under history).
     if (policy.isEnabled && shell != null && shell.isStateful) {
       final shellDecision =
           await _applyShellPolicy(config, context, router, shell);
@@ -465,8 +624,11 @@ class GoRouterBackHandler {
     };
 
     if (target == current) {
-      // Home branch root (or nowhere earlier to go): the exit
-      // policy decides, ahead of hierarchy/fallback.
+      // Nowhere to switch to: the home branch root under
+      // backToHomeBranch, or visit history exhausted under
+      // history (which walks reverse visit order first, even
+      // from the home branch). The exit policy decides, ahead
+      // of hierarchy/fallback.
       if (!context.mounted) return BackDecision.notHandled;
       return _applyExitPolicy(config, context);
     }

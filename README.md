@@ -4,15 +4,17 @@
 [![CI](https://github.com/JehadurRE/go_router_back_handler/actions/workflows/ci.yml/badge.svg)](https://github.com/JehadurRE/go_router_back_handler/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-**Back handling for GoRouter on Android, iOS, and web — root routes included.**
+**Back handling for GoRouter on all six Flutter platforms — Android, iOS, web, macOS, Windows, and Linux — root routes included.**
 
 Since GoRouter 13, `PopScope` does not fire on root routes
 ([flutter#140869](https://github.com/flutter/flutter/issues/140869)), so the
 system back button exits the app from screens where you wanted a parent
 route, a guard, or an exit confirmation. On Android this package
-intercepts the press in the plugin itself; on iOS and web the same
-decision core runs from `handleBack()` and guards. Either way it decides
-what back means for your route tree — including shell branches.
+intercepts the press in the plugin itself; on desktop
+`DesktopBackScope` turns Alt+Left / Cmd+[ and the mouse back button
+into the same decision; on iOS and web the same decision core runs
+from `handleBack()` and guards. Either way it decides what back means
+for your route tree — including shell branches.
 
 ![Back-press decision order](doc/assets/decision-flow.png)
 
@@ -40,13 +42,17 @@ what back means for your route tree — including shell branches.
   tab (or walks tab history in reverse), then the exit policy at the home
   tab root. Branch stacks are preserved via `goBranch`; no `onExit` is
   installed on branch roots.
-- **Cross-platform.** Android presses are intercepted natively. iOS and
-  web run the same decision from AppBar `handleBack()` and `BackGuard`
-  (edge swipe, browser `beforeunload`), and the app is never exited
-  there. WASM-safe: `package:web` behind conditional imports, no
-  `dart:html`.
-- **Observable.** `handleBack()` returns a `BackDecision`, and a
-  `decisions` stream emits every outcome for analytics and tests.
+- **All six platforms.** Android presses are intercepted natively.
+  Desktop (macOS/Windows/Linux) gets Alt+Left / Cmd+[ , the mouse back
+  button, and a window-close guard for dirty forms via
+  `DesktopBackScope`. iOS and web run the same decision from AppBar
+  `handleBack()` and `BackGuard` (edge swipe, browser `beforeunload`),
+  and the app is never exited there. WASM-safe: `package:web` behind
+  conditional imports, no `dart:html`.
+- **Observable.** `handleBack()` returns a `BackDecision`, a
+  `decisions` stream emits every outcome, and an `onBackEvent`
+  observer reports each press's source, location, and decision for
+  analytics and debug overlays.
 
 ### Platform matrix
 
@@ -55,16 +61,18 @@ what back means for your route tree — including shell branches.
 | Android | System button/gesture, intercepted by the plugin (predictive back included) | Exit policy (hint/dialog/exit) |
 | iOS | Edge swipe on pushed routes (`PopScope`/`BackGuard` veto); AppBar back via `handleBack()` for `go()` routes | Never exits; exit policies resolve to `ignored`, `ExitPolicy.custom` still runs |
 | Web | Browser back is the browser's (go_router history); AppBar back via `handleBack()`; dirty `BackGuard` arms `beforeunload` | Never exits; same as iOS |
-| Desktop | AppBar back via `handleBack()` | Exit policy |
+| macOS | Cmd+[ and mouse back button via `DesktopBackScope`; AppBar back via `handleBack()`; dirty `BackGuard` guards window close | Exit policy |
+| Windows | Alt+Left and mouse back button via `DesktopBackScope`; AppBar back via `handleBack()`; dirty `BackGuard` guards window close | Exit policy |
+| Linux | Alt+Left and mouse back button via `DesktopBackScope`; AppBar back via `handleBack()`; dirty `BackGuard` guards window close | Exit policy |
 
-Desktop mouse/keyboard shortcuts are still on the roadmap; the decision
-core already runs there through `handleBack()`.
+Esc closes dialogs and sheets through Flutter itself on desktop, as
+usual — it is never treated as back.
 
 ## Install
 
 ```yaml
 dependencies:
-  go_router_back_handler: ^1.2.0
+  go_router_back_handler: ^1.3.0
 ```
 
 Requires Flutter ≥ 3.27, Dart ≥ 3.4, go_router ≥ 13 < 19.
@@ -80,6 +88,20 @@ dart run go_router_back_handler:install
 
 Your `initialize(...)` call keeps working unchanged. Default exit
 behaviour is identical to 1.0.x.
+
+### Upgrading from 1.2.x
+
+1.3.0 is additive: desktop support (`DesktopBackScope`), the
+`onBackEvent` observer, and the `desktopShortcuts` /
+`mouseBackButton` / `windowCloseGuard` flags (all default on; the
+scope widget is the desktop opt-in). `ShellBackPolicy.history()`
+behaviour is unchanged but now documented exactly: it walks reverse
+tab-visit order first — including from the home branch root back to
+the previously visited tab — and runs the exit policy only once the
+visit history is exhausted. One internal cleanup: `ShellRegistry`
+(was never documented) is no longer exported from the barrel, and
+`dispose()` now actually resets it, so a re-`initialize()` cannot
+walk stale tab history.
 
 ### Upgrading from 1.1.x
 
@@ -217,7 +239,11 @@ Back inside a branch pops the branch stack first. At a non-home branch
 root it switches to the home branch (`homeBranchIndex`, default 0) — or
 the previously visited branch under `history()` — preserving every
 branch's stack through `goBranch`. At the home branch root the exit
-policy applies. Guards and dialogs in offstage branches are never
+policy applies under `backToHomeBranch()`. Under `history()` the
+contract is browser-style: reverse visit order comes first, even at
+the home root — visit 0 → 1, tap back to tab 0, and back switches to
+branch 1; only once the visit history is exhausted does the exit
+policy run. Guards and dialogs in offstage branches are never
 consulted, and no `onExit` is installed on branch roots.
 
 `ShellBackScope` is the supported integration. Without it the handler
@@ -259,6 +285,41 @@ AppBar(
   dialog). `ExitPolicy.custom` still runs if you want your own
   root-back behaviour there.
 
+### Desktop: macOS, Windows, Linux
+
+Wrap the app in `DesktopBackScope` (a pass-through on Android, iOS,
+and web, so it is safe in shared code) and keep the same
+`initialize(...)` call:
+
+```dart
+void main() {
+  runApp(const DesktopBackScope(child: MyApp()));
+}
+```
+
+While mounted, on desktop only:
+
+- **Alt+Left** (Windows/Linux) and **Cmd+[** (macOS) run the full back
+  decision — modal, guard, pop, shell branch, parent, exit policy —
+  exactly like the Android system button. Exact combinations only, so
+  Ctrl+Alt+Left, Cmd+Shift+[ (tab switching), and friends are never
+  hijacked; key auto-repeat does not multi-fire.
+- The **mouse back button** (`kBackMouseButton`) does the same.
+- **Window close** is guarded while any active `BackGuard` is dirty
+  (`canPop: false`): the guard's `onBack` decides (return `true` to
+  cancel the close, `false` after the user confirms discarding to let
+  it proceed), and a dirty guard without `onBack` cancels the close.
+  With no dirty guard the window closes normally.
+- **Esc** keeps closing dialogs and sheets through Flutter itself; it
+  is never treated as back.
+
+Each behaviour defaults to on and can be turned off in
+`initialize(desktopShortcuts: false, mouseBackButton: false,
+windowCloseGuard: false)` or per scope
+(`DesktopBackScope(desktopShortcuts: false, ...)`). On web the scope
+does nothing — the browser already owns Alt+Left and the mouse back
+button there.
+
 ### Guards: unsaved changes, wizard steps
 
 ```dart
@@ -278,7 +339,8 @@ Guards on covered routes and in offstage shell branches are ignored;
 the newest active guard wins. A guard that throws vetoes the press and
 reports the error — it never exits the app and loses data. On web, a
 dirty guard (`canPop: false`) also arms `beforeunload` by default; see
-`webBeforeUnload`.
+`webBeforeUnload`. On desktop the same dirty guard protects window
+close through `DesktopBackScope` (above).
 
 ### Exit policy
 
@@ -318,6 +380,24 @@ expect(decision, BackDecision.navigatedToParent);
 GoRouterBackHandler.decisions.listen(analytics.logBackDecision);
 ```
 
+For analytics or a debug overlay, `onBackEvent` reports every decided
+press with where it came from and where it happened:
+
+```dart
+GoRouterBackHandler.initialize(
+  navigatorKey: rootNavigatorKey,
+  onBackEvent: (event) => analytics.log(
+    'back_${event.source.name}', // systemBack, handleBack,
+    // desktopShortcut, mouseBackButton, or windowClose
+    {'location': event.location, 'decision': event.decision.name},
+  ),
+);
+```
+
+`location` is the router URI at press time (before any navigation).
+An observer that throws is reported through `FlutterError` and never
+changes the decision.
+
 ## Process death
 
 Configuration lives only in Dart memory. If Android kills and restores the
@@ -336,14 +416,22 @@ from `MainActivity`. Dart replies `true` when it consumed the press;
 
 The [example app](example/lib/main.dart) covers auth/wizard flows, pattern
 hierarchy with `go()` navigation, a guarded edit form, AppBar back wired
-to `handleBack()`, and a `StatefulShellRoute` tabs demo (home/search/
-guarded-form branches). It builds for Android and web
-(`flutter build web --wasm`).
+to `handleBack()`, a `StatefulShellRoute` tabs demo (home/search/
+guarded-form branches), `DesktopBackScope`, and `onBackEvent` logging.
+It builds for Android and web (`flutter build web --wasm`).
+
+**Try it without building:** every
+[GitHub Release](https://github.com/JehadurRE/go_router_back_handler/releases)
+ships a downloadable, installable example APK
+(`go_router_back_handler-example-<version>.apk`, debug-signed demo
+build) and a web demo bundle
+(`go_router_back_handler-example-web-<version>.zip` — unzip and serve
+the folder with any static file server), plus `SHA256SUMS.txt`
+checksums. The latest release is at
+[releases/latest](https://github.com/JehadurRE/go_router_back_handler/releases/latest).
 
 ## Roadmap
 
-- **1.3** — desktop mouse-back / Alt+Left shortcuts through the same
-  decision core; live web demo.
 - **2.0** — parent hierarchy auto-derived from the `GoRoute` tree,
   deep-link parent synthesis.
 

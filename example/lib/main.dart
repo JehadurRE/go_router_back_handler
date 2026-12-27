@@ -4,7 +4,11 @@ import 'package:go_router/go_router.dart';
 import 'package:go_router_back_handler/go_router_back_handler.dart';
 
 void main() {
-  runApp(const MyApp());
+  // DesktopBackScope adds Alt+Left / Cmd+[, the mouse back
+  // button, and a dirty-form window-close guard on macOS,
+  // Windows, and Linux. It is a pass-through on Android, iOS,
+  // and web, so it is safe to leave in for every platform.
+  runApp(const DesktopBackScope(child: MyApp()));
 }
 
 final rootNavigatorKey = GlobalKey<NavigatorState>();
@@ -52,6 +56,10 @@ class _MyAppState extends State<MyApp> {
         '/list': '/home',
       },
       debugMode: true, // Enable debug logging
+      // Observability: every decided press, with its source
+      // (system button, AppBar, desktop shortcut, mouse back,
+      // window close), location, and decision.
+      onBackEvent: (event) => debugPrint('back event: $event'),
     );
   }
 

@@ -27,18 +27,26 @@
 /// newest active [BackGuard], pop a real stack, apply the
 /// [ShellBackPolicy] at a shell branch root, go to the parent
 /// route, then apply the root [ExitPolicy]. The outcome is
-/// available from `GoRouterBackHandler.handleBack` and the
-/// `GoRouterBackHandler.decisions` stream.
+/// available from `GoRouterBackHandler.handleBack`, the
+/// `GoRouterBackHandler.decisions` stream, and the
+/// `onBackEvent` observer (source, location, decision).
 ///
 /// Android presses arrive natively. On iOS and web, call
 /// `GoRouterBackHandler.handleBack` from AppBar back buttons —
 /// the same decision runs, and the app is never exited there.
+/// On macOS, Windows, and Linux, wrap the app in
+/// [DesktopBackScope] for Alt+Left / Cmd+[, the mouse back
+/// button, and a window-close guard for dirty [BackGuard]s.
 library;
 
 export 'src/go_router_back_handler_service.dart';
 export 'src/models/back_decision.dart';
+export 'src/models/back_event.dart';
 export 'src/models/back_handler_config.dart';
 export 'src/models/shell_back_policy.dart';
 export 'src/widgets/back_guard.dart';
 export 'src/widgets/default_exit_dialog.dart';
-export 'src/widgets/shell_back_scope.dart';
+export 'src/widgets/desktop_back_scope.dart';
+// ShellRegistry is internal bookkeeping for ShellBackScope and
+// is deliberately not exported.
+export 'src/widgets/shell_back_scope.dart' show ShellBackScope;

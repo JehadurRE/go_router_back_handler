@@ -21,8 +21,13 @@
 /// The decision order is unchanged: modal, `BackGuard`, then a
 /// real stack pops — including the active branch's nested stack.
 /// Only when the active branch is at its root does this policy
-/// run, ahead of the route hierarchy. At the home branch root it
-/// falls through to the `ExitPolicy`.
+/// run, ahead of the route hierarchy. When the policy has
+/// nowhere to switch to, it falls through to the `ExitPolicy`:
+/// at the home branch root under
+/// [ShellBackPolicy.backToHomeBranch], or once the visit
+/// history is exhausted under [ShellBackPolicy.history] (which
+/// walks reverse visit order first, even from the home branch —
+/// see its docs for the exact contract).
 ///
 /// Without a `ShellBackScope` the handler can still infer the
 /// active branch from the current route match, but switching then
@@ -50,10 +55,24 @@ class ShellBackPolicy {
 
   /// At a branch root, switch to the previously visited branch,
   /// walking tab visits in reverse order (visits 0 → 1 → 2 go
-  /// back 2 → 1 → 0). When no earlier visit is known — for
-  /// example a deep link straight into a non-home branch — switch
-  /// to [homeBranchIndex]; at the home branch root, apply the
-  /// `ExitPolicy`.
+  /// back 2 → 1 → 0).
+  ///
+  /// The exact contract: reverse visit order comes first,
+  /// wherever you are — including at the home branch root. If
+  /// the user visited 0 → 1 and then tapped back to tab 0, a
+  /// back press at the home root switches to branch 1 (the
+  /// previously visited tab), the next press returns to 0, and
+  /// only once the visit history is exhausted does the
+  /// `ExitPolicy` run. This is deliberately unlike
+  /// [ShellBackPolicy.backToHomeBranch], where the home root
+  /// always applies the `ExitPolicy` immediately; pick
+  /// `history()` for browser-style back, `backToHomeBranch()`
+  /// for "back always lands home, then exits".
+  ///
+  /// When no earlier visit is known — for example a deep link
+  /// straight into a non-home branch — switch to
+  /// [homeBranchIndex]; if already there with no history, apply
+  /// the `ExitPolicy`.
   ///
   /// Visit history is tracked by `ShellBackScope`; without it
   /// this behaves like [ShellBackPolicy.backToHomeBranch].
