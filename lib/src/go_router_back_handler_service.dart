@@ -17,8 +17,9 @@ import 'widgets/default_exit_dialog.dart';
 /// root routes where `PopScope` never fires.
 ///
 /// Since 1.1 the Android plugin intercepts presses itself
-/// (predictive-back callback on API 33+, key-event interception
-/// below that), so no `MainActivity` edit is needed. Initialize
+/// (predictive-back callback on API 33+, with key-event
+/// interception as the fallback when predictive back is off and
+/// below API 33), so no `MainActivity` edit is needed. Initialize
 /// once from your root widget:
 ///
 /// ```dart
@@ -33,7 +34,7 @@ import 'widgets/default_exit_dialog.dart';
 /// ```
 ///
 /// Every press is decided in this order:
-/// 1. Close an open dialog / bottom sheet / popup route.
+/// 1. Close an open dialog / bottom sheet / drawer / popup route.
 /// 2. Ask the newest active `BackGuard` (unsaved-changes veto).
 /// 3. Pop when the router has a real stack.
 /// 4. Navigate to the configured parent route.
@@ -84,6 +85,8 @@ class GoRouterBackHandler {
     String exitMessage = 'Press back again to exit',
     String exitDialogTitle = 'Exit App?',
     String exitDialogMessage = 'Are you sure you want to exit the app?',
+    String exitDialogCancelLabel = 'Cancel',
+    String exitDialogExitLabel = 'Exit',
     Duration doubleTapDuration = const Duration(seconds: 2),
     bool debugMode = false,
     Future<bool?> Function(BuildContext context)? customExitDialog,
@@ -102,6 +105,8 @@ class GoRouterBackHandler {
       exitMessage: exitMessage,
       exitDialogTitle: exitDialogTitle,
       exitDialogMessage: exitDialogMessage,
+      exitDialogCancelLabel: exitDialogCancelLabel,
+      exitDialogExitLabel: exitDialogExitLabel,
       doubleTapDuration: doubleTapDuration,
       debugMode: debugMode,
       customExitDialog: customExitDialog,
@@ -221,10 +226,26 @@ class GoRouterBackHandler {
     final path = _cleanPath(location);
     _log('back pressed at $path');
 
-    // 1. Modal / sheet / popup first, even on a root route.
-    if (navigator != null && _topRouteIsPopup(navigator)) {
-      navigator.pop();
-      return BackDecision.modalClosed;
+    // 1. Modal / sheet / drawer / popup first, even on a root
+    // route. Drawers and persistent bottom sheets are not popup
+    // routes: they are local-history entries on the page route
+    // (ModalRoute.willHandlePopInternally), so check both.
+    // maybePop() (not pop()) so a PopScope(canPop: false) on a
+    // dialog is respected instead of being forced closed.
+    if (navigator != null) {
+      final top = _topRoute(navigator);
+      final handlesInternally =
+          top is ModalRoute<dynamic> && top.willHandlePopInternally;
+      if (top is PopupRoute<dynamic> || handlesInternally) {
+        await navigator.maybePop();
+        // A popup that is still on top after maybePop vetoed the
+        // close (PopScope); a drawer/sheet keeps its page route
+        // on top but did close, which is a modal close.
+        if (!handlesInternally && identical(_topRoute(navigator), top)) {
+          return BackDecision.guardVetoed;
+        }
+        return BackDecision.modalClosed;
+      }
     }
 
     // 2. Per-screen guard (unsaved changes, wizard steps, ...).
@@ -275,13 +296,13 @@ class GoRouterBackHandler {
     return _applyExitPolicy(config, context);
   }
 
-  static bool _topRouteIsPopup(NavigatorState navigator) {
+  static Route<dynamic>? _topRoute(NavigatorState navigator) {
     Route<dynamic>? top;
     navigator.popUntil((route) {
       top = route;
       return true;
     });
-    return top is PopupRoute<dynamic>;
+    return top;
   }
 
   static Future<BackDecision> _applyExitPolicy(
@@ -346,6 +367,8 @@ class GoRouterBackHandler {
               builder: (dialogContext) => DefaultExitDialog(
                 title: config.exitDialogTitle,
                 message: config.exitDialogMessage,
+                cancelLabel: config.exitDialogCancelLabel,
+                exitLabel: config.exitDialogExitLabel,
               ),
             );
       final shouldExit = await dialogFuture;

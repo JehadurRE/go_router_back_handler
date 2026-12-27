@@ -4,10 +4,11 @@
 /// `GoRouterBackHandler.decisions`, so AppBar buttons, tests, and
 /// analytics can observe exactly what happened.
 enum BackDecision {
-  /// A dialog, bottom sheet, or other popup route was closed.
+  /// A dialog, bottom sheet, drawer, or other popup was closed.
   modalClosed,
 
-  /// A `BackGuard` vetoed the press (for example unsaved changes).
+  /// The press was vetoed: a `BackGuard` (for example unsaved
+  /// changes), or a `PopScope(canPop: false)` on the open dialog.
   guardVetoed,
 
   /// The router had a real stack, so the top route was popped.

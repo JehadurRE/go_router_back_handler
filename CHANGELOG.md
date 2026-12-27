@@ -9,8 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Zero-config Android interception: the plugin is now ActivityAware and
-  registers a predictive-back `OnBackInvokedCallback` on API 33+ (key-event
-  interception below that). No `MainActivity` edit is needed, and back keeps
+  registers a predictive-back `OnBackInvokedCallback` on API 33+ at
+  overlay priority (ahead of FlutterActivity's own callback), with
+  key-event interception as the fallback when predictive back is off
+  (Android 13–15 / `targetSdk <= 35`) and below API 33; a dedup guard
+  keeps one press from being decided twice. No `MainActivity` edit is
+  needed, and back keeps
   working on Android 16 / targetSdk 36 where `onBackPressed()` is no longer
   dispatched. Dart arms/disarms it from `initialize`/`dispose`, so apps that
   never initialize keep the platform default.
@@ -26,10 +30,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Public `GoRouterBackHandler.handleBack()` returning a `BackDecision`,
   plus a `decisions` stream and `isInitialized`.
 - CI workflow (format, analyze, tests on Flutter 3.27 + stable, example
-  analyze, codemod check), pub.dev topics and screenshot.
+  analyze, codemod check, and an example debug-APK build so the Kotlin
+  plugin compiles on every PR), pub.dev topics and screenshot.
+- Complete, buildable `example/android/` scaffold (manifest, Gradle
+  files, wrapper; `local.properties` no longer committed).
+- `DefaultExitDialog` is theme-aware (`ColorScheme`, dark mode included)
+  with localizable `cancelLabel` / `exitLabel`, also exposed as
+  `exitDialogCancelLabel` / `exitDialogExitLabel` in `initialize(...)`.
 
 ### Fixed
-- Decision order: modal/sheet -> guard -> pop -> parent -> root policy.
+- Decision order: modal/sheet/drawer -> guard -> pop -> parent -> root
+  policy. Drawers and persistent bottom sheets (local-history entries)
+  now close first, and modals close via `maybePop()` so a
+  `PopScope(canPop: false)` dialog is respected (`guardVetoed`).
   A dialog on a root route now closes instead of showing the exit prompt,
   and hierarchy `go()` no longer destroys a real stack (history, query,
   `extra`, shell branches).

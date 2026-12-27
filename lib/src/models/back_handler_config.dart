@@ -23,6 +23,8 @@ class BackHandlerConfig {
     this.exitMessage = 'Press back again to exit',
     this.exitDialogTitle = 'Exit App?',
     this.exitDialogMessage = 'Are you sure you want to exit the app?',
+    this.exitDialogCancelLabel = 'Cancel',
+    this.exitDialogExitLabel = 'Exit',
     this.doubleTapDuration = const Duration(seconds: 2),
     this.debugMode = false,
     this.customExitDialog,
@@ -77,6 +79,14 @@ class BackHandlerConfig {
   /// Message for the exit confirmation dialog.
   final String exitDialogMessage;
 
+  /// Cancel button label for the exit confirmation dialog.
+  /// Override to localize.
+  final String exitDialogCancelLabel;
+
+  /// Exit button label for the exit confirmation dialog.
+  /// Override to localize.
+  final String exitDialogExitLabel;
+
   /// Window in which a second press counts as a double-back.
   final Duration doubleTapDuration;
 
@@ -94,8 +104,9 @@ class BackHandlerConfig {
   final String defaultFallbackRoute;
 
   /// Whether the Android plugin intercepts back presses itself
-  /// (predictive-back callback on API 33+, key-event interception
-  /// below that), so no `MainActivity` edit is needed.
+  /// (predictive-back callback on API 33+, key-event fallback
+  /// when predictive back is off and below API 33), so no
+  /// `MainActivity` edit is needed.
   ///
   /// Set to false only if the app forwards presses manually from
   /// `MainActivity.onBackPressed` (the pre-1.1 integration).
@@ -116,6 +127,8 @@ class BackHandlerConfig {
     String? exitMessage,
     String? exitDialogTitle,
     String? exitDialogMessage,
+    String? exitDialogCancelLabel,
+    String? exitDialogExitLabel,
     Duration? doubleTapDuration,
     bool? debugMode,
     Object? customExitDialog = _unset,
@@ -136,6 +149,9 @@ class BackHandlerConfig {
         exitMessage: exitMessage ?? this.exitMessage,
         exitDialogTitle: exitDialogTitle ?? this.exitDialogTitle,
         exitDialogMessage: exitDialogMessage ?? this.exitDialogMessage,
+        exitDialogCancelLabel:
+            exitDialogCancelLabel ?? this.exitDialogCancelLabel,
+        exitDialogExitLabel: exitDialogExitLabel ?? this.exitDialogExitLabel,
         doubleTapDuration: doubleTapDuration ?? this.doubleTapDuration,
         debugMode: debugMode ?? this.debugMode,
         customExitDialog: identical(customExitDialog, _unset)

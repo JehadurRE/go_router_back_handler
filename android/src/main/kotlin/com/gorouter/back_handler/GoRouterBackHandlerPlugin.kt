@@ -18,14 +18,32 @@ import io.flutter.plugin.common.MethodChannel
  * `GoRouterBackHandler.initialize` (and disarms on dispose), so an
  * app that never initializes keeps the platform default behaviour.
  *
- * - API 33+: registers an [OnBackInvokedCallback], which is what
- *   predictive back dispatches to. The deprecated
- *   `Activity.onBackPressed` stops being called on Android 16 /
- *   targetSdk 36, so this is the only future-proof hook.
- * - Below API 33: wraps the activity window callback and consumes
- *   KEYCODE_BACK, which also makes any leftover manual
- *   `onBackPressed` override in MainActivity unreachable (the
- *   install codemod removes it).
+ * Both hooks are installed together, because neither covers
+ * every device on its own:
+ *
+ * - API 33+: registers an [OnBackInvokedCallback] at
+ *   [OnBackInvokedDispatcher.PRIORITY_OVERLAY], which is what
+ *   predictive back dispatches to. The higher priority matters:
+ *   FlutterActivity registers its own callback at PRIORITY_DEFAULT
+ *   (later, e.g. when a route is pushed), and at equal priority
+ *   Android delivers to the most recently registered callback, so
+ *   a default-priority plugin callback would be bypassed on
+ *   pushed routes. The deprecated `Activity.onBackPressed` stops
+ *   being called on Android 16 / targetSdk 36, so this callback
+ *   is the future-proof hook. A Dart `notHandled` reply delegates
+ *   to `Activity.onBackPressed()`, i.e. back to Flutter.
+ * - Every API level: wraps the activity window callback and
+ *   consumes KEYCODE_BACK. On API 33+ this is the fallback for
+ *   when predictive back is off (the default on Android 13-15 and
+ *   for targetSdk <= 35), where the system ignores the
+ *   OnBackInvokedCallback and the hardware key is all that
+ *   arrives. It also makes any leftover manual `onBackPressed`
+ *   override in MainActivity unreachable (the install codemod
+ *   removes it).
+ *
+ * When predictive back is on, one hardware press can in
+ * principle surface through both hooks; a short dedup guard in
+ * [dispatchToDart] makes sure it is only decided once.
  *
  * Dart replies true when it consumed the press. A false reply, an
  * error, or notImplemented falls back to the activity default, so
@@ -39,6 +57,10 @@ class GoRouterBackHandlerPlugin : FlutterPlugin, ActivityAware {
     private var backCallback: OnBackInvokedCallback? = null
     private var originalWindowCallback: Window.Callback? = null
     private var windowCallbackInstalled: Boolean = false
+
+    // Dedup guard: timestamp (uptime) of the last press handed to
+    // Dart, whichever hook delivered it.
+    private var lastDispatchUptimeMs: Long = 0L
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel = MethodChannel(
@@ -91,20 +113,31 @@ class GoRouterBackHandlerPlugin : FlutterPlugin, ActivityAware {
 
     private fun installInterception() {
         val current = activity ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (backCallback != null) return
+        // Predictive-back callback (API 33+). PRIORITY_OVERLAY, not
+        // PRIORITY_DEFAULT: FlutterActivity registers its own
+        // callback at the default priority after us, and Android
+        // delivers to the newest callback at equal priority.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            backCallback == null
+        ) {
             val callback = OnBackInvokedCallback { dispatchToDart() }
             backCallback = callback
             current.onBackInvokedDispatcher.registerOnBackInvokedCallback(
-                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                OnBackInvokedDispatcher.PRIORITY_OVERLAY,
                 callback
             )
-        } else {
-            if (windowCallbackInstalled) return
+        }
+        // KEYCODE_BACK fallback on every API level: the only hook
+        // below API 33, and on API 33+ the hook that still fires
+        // when predictive back is off and the callback above is
+        // ignored by the system.
+        if (!windowCallbackInstalled) {
             val window = current.window ?: return
             val original = window.callback
             originalWindowCallback = original
-            window.callback = BackKeyWindowCallback(original) { dispatchToDart() }
+            window.callback = BackKeyWindowCallback(original) {
+                dispatchToDart()
+            }
             windowCallbackInstalled = true
         }
     }
@@ -118,7 +151,8 @@ class GoRouterBackHandlerPlugin : FlutterPlugin, ActivityAware {
                     .unregisterOnBackInvokedCallback(callback)
             }
             backCallback = null
-        } else if (windowCallbackInstalled) {
+        }
+        if (windowCallbackInstalled) {
             val window = current?.window
             val original = originalWindowCallback
             // Only restore if nobody else wrapped after us.
@@ -131,6 +165,16 @@ class GoRouterBackHandlerPlugin : FlutterPlugin, ActivityAware {
     }
 
     private fun dispatchToDart() {
+        // One physical press, one decision: with predictive back
+        // on, a hardware press can surface through both the
+        // OnBackInvokedCallback and the KEYCODE_BACK window
+        // wrapper. The duplicate arrives effectively at the same
+        // instant, so only a very short window is suppressed; a
+        // deliberate second press (double-back-to-exit) is far
+        // slower than this and always goes through.
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastDispatchUptimeMs < DEDUP_WINDOW_MS) return
+        lastDispatchUptimeMs = now
         channel.invokeMethod("onBackPressed", null, object : MethodChannel.Result {
             override fun success(result: Any?) {
                 if (result != true) fallback()
@@ -159,6 +203,11 @@ class GoRouterBackHandlerPlugin : FlutterPlugin, ActivityAware {
         // when nothing can pop the activity finishes, which is the
         // platform default the press would have had anyway.
         current.onBackPressed()
+    }
+
+    private companion object {
+        /** Same-press duplicate suppression window; see dispatch. */
+        const val DEDUP_WINDOW_MS = 120L
     }
 
     /**

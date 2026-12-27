@@ -22,6 +22,10 @@ rootProject.allprojects {
 }
 
 apply plugin: 'com.android.library'
+// Deliberately still the kotlin-android plugin for 1.1.0: Flutter's
+// built-in Kotlin would raise the minimum Flutter version and break
+// the Flutter 3.27 CI leg. Revisit for 1.2/2.0 when the minimum
+// Flutter version moves up.
 apply plugin: 'kotlin-android'
 
 android {

@@ -50,37 +50,22 @@ This example demonstrates how to use the `go_router_back_handler` package in a F
 
 ## MainActivity Configuration
 
-Don't forget to update your `MainActivity.kt`:
+None. Since 1.1.0 the plugin intercepts back presses itself
+(predictive-back callback on API 33+, key-event fallback when
+predictive back is off and below API 33), so `MainActivity.kt`
+stays the stock Flutter one:
 
 ```kotlin
 package com.example.go_router_back_handler_example
 
 import io.flutter.embedding.android.FlutterActivity
-import android.os.Bundle
-import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-    }
-    
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        flutterEngine?.dartExecutor?.binaryMessenger?.let { messenger ->
-            val channel = MethodChannel(messenger, "com.gorouter.back_handler/back_button")
-            channel.invokeMethod("onBackPressed", null, object : MethodChannel.Result {
-                override fun success(result: Any?) {}
-                override fun error(errorCode: String, errorMessage: String?, errorDetails: Any?) {
-                    this@MainActivity.finish()
-                }
-                override fun notImplemented() {
-                    this@MainActivity.finish()
-                }
-            })
-        }
-    }
-}
+class MainActivity : FlutterActivity()
 ```
+
+The example manifest sets `android:enableOnBackInvokedCallback="true"`
+so the predictive-back animation is enabled; interception works
+either way.
 
 ## Debug Mode
 
@@ -100,4 +85,4 @@ The example has debug mode enabled. Check your console to see detailed logs:
 
 - [Package Documentation](https://pub.dev/packages/go_router_back_handler)
 - [API Reference](https://pub.dev/documentation/go_router_back_handler/latest/)
-- [GitHub Repository](https://github.com/yourusername/go_router_back_handler)
+- [GitHub Repository](https://github.com/JehadurRE/go_router_back_handler)

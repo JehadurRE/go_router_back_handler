@@ -16,11 +16,15 @@ in the plugin itself and decides what it means for your route tree.
 
 ## Why this one
 
-- **No `MainActivity` edit.** The plugin registers a predictive-back
-  `OnBackInvokedCallback` on API 33+ and intercepts the back key below
-  that. Predictive back keeps working on Android 16 / targetSdk 36, where
-  the deprecated `onBackPressed()` override stops being dispatched.
-- **Correct decision order.** Dialogs and sheets close first, then
+- **No `MainActivity` edit.** On API 33+ the plugin registers a
+  predictive-back `OnBackInvokedCallback` (at overlay priority, ahead of
+  FlutterActivity's own callback) and also intercepts the back key as a
+  fallback for when predictive back is off — the default on Android
+  13–15 and for `targetSdk <= 35`, where the system ignores the
+  callback. Below API 33 the key interception is the hook. Predictive
+  back keeps working on Android 16 / targetSdk 36, where the deprecated
+  `onBackPressed()` override stops being dispatched.
+- **Correct decision order.** Dialogs, sheets, and drawers close first, then
   per-screen guards, then a real stack pops, then the parent route, then
   your exit policy. A dialog on a root route no longer triggers the exit
   prompt, and a real stack is never destroyed by a hierarchy `go()`.
@@ -117,7 +121,7 @@ Flutter app; interception works either way.)
 
 | Step | Condition | Result |
 | --- | --- | --- |
-| 1 | Dialog / bottom sheet / popup open | Close it (`modalClosed`) |
+| 1 | Dialog / sheet / drawer / popup open | Close it (`modalClosed`) |
 | 2 | Active `BackGuard` vetoes | Stay (`guardVetoed`) |
 | 3 | Router can pop | Pop (`popped`) |
 | 4 | Parent route known | `go(parent)` (`navigatedToParent`) |
@@ -181,7 +185,8 @@ GoRouterBackHandler.initialize(
 | `ignore` | Do nothing (kiosk mode) |
 | `custom` | Your `onRootBack` callback decides |
 
-Dialog title/message, hint text, double-tap window, and custom
+Dialog title/message/button labels (`exitDialogCancelLabel` /
+`exitDialogExitLabel`, for localization), hint text, double-tap window, and custom
 dialog/toast builders are all configurable in `initialize(...)`.
 
 ### AppBar buttons and tests

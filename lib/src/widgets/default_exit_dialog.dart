@@ -5,15 +5,32 @@ import 'dart:ui';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
-/// Default exit confirmation dialog with modern design
+/// Default exit confirmation dialog.
+///
+/// Colours come from the ambient [Theme]'s [ColorScheme], so it
+/// follows light/dark mode and the app's seed colour. Button
+/// labels are parameters so they can be localized.
 class DefaultExitDialog extends StatefulWidget {
+  /// Dialog title.
   final String title;
+
+  /// Dialog body message.
   final String message;
 
+  /// Cancel (stay) button label.
+  final String cancelLabel;
+
+  /// Exit (confirm) button label.
+  final String exitLabel;
+
+  /// Creates the dialog. [cancelLabel] and [exitLabel] default
+  /// to English; pass localized strings as needed.
   const DefaultExitDialog({
     super.key,
     required this.title,
     required this.message,
+    this.cancelLabel = 'Cancel',
+    this.exitLabel = 'Exit',
   });
 
   @override
@@ -63,6 +80,7 @@ class _DefaultExitDialogState extends State<DefaultExitDialog>
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return FadeTransition(
       opacity: _fadeAnimation,
       child: ScaleTransition(
@@ -75,11 +93,11 @@ class _DefaultExitDialogState extends State<DefaultExitDialog>
             child: Container(
               constraints: const BoxConstraints(maxWidth: 340),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: colorScheme.surface,
                 borderRadius: BorderRadius.circular(28),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.15),
+                    color: colorScheme.shadow.withValues(alpha: 0.15),
                     blurRadius: 30,
                     offset: const Offset(0, 10),
                   ),
@@ -93,13 +111,13 @@ class _DefaultExitDialogState extends State<DefaultExitDialog>
                     width: 64,
                     height: 64,
                     decoration: BoxDecoration(
-                      color: const Color(0xFFFF9800).withValues(alpha: 0.1),
+                      color: colorScheme.primary.withValues(alpha: 0.1),
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.exit_to_app_rounded,
                       size: 32,
-                      color: Color(0xFFFF9800),
+                      color: colorScheme.primary,
                     ),
                   ),
                   const SizedBox(height: 24),
@@ -107,10 +125,10 @@ class _DefaultExitDialogState extends State<DefaultExitDialog>
                     padding: const EdgeInsets.symmetric(horizontal: 24),
                     child: Text(
                       widget.title,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 24,
                         fontWeight: FontWeight.w600,
-                        color: Color(0xFF1F2937),
+                        color: colorScheme.onSurface,
                         height: 1.2,
                       ),
                       textAlign: TextAlign.center,
@@ -121,10 +139,10 @@ class _DefaultExitDialogState extends State<DefaultExitDialog>
                     padding: const EdgeInsets.symmetric(horizontal: 24),
                     child: Text(
                       widget.message,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w400,
-                        color: Color(0xFF6B7280),
+                        color: colorScheme.onSurfaceVariant,
                         height: 1.5,
                       ),
                       textAlign: TextAlign.center,
@@ -143,17 +161,17 @@ class _DefaultExitDialogState extends State<DefaultExitDialog>
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
                               ),
-                              side: const BorderSide(
-                                color: Color(0xFFE5E7EB),
+                              side: BorderSide(
+                                color: colorScheme.outlineVariant,
                                 width: 1.5,
                               ),
                             ),
-                            child: const Text(
-                              'Cancel',
+                            child: Text(
+                              widget.cancelLabel,
                               style: TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.w600,
-                                color: Color(0xFF6B7280),
+                                color: colorScheme.onSurfaceVariant,
                               ),
                             ),
                           ),
@@ -164,18 +182,18 @@ class _DefaultExitDialogState extends State<DefaultExitDialog>
                             onPressed: () => _handleExit(true),
                             style: FilledButton.styleFrom(
                               padding: const EdgeInsets.symmetric(vertical: 16),
-                              backgroundColor: const Color(0xFFFF9800),
+                              backgroundColor: colorScheme.primary,
+                              foregroundColor: colorScheme.onPrimary,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
                               ),
                               elevation: 0,
                             ),
-                            child: const Text(
-                              'Exit',
-                              style: TextStyle(
+                            child: Text(
+                              widget.exitLabel,
+                              style: const TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.w600,
-                                color: Colors.white,
                               ),
                             ),
                           ),

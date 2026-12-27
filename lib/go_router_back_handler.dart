@@ -2,8 +2,9 @@
 /// where `PopScope` never fires.
 ///
 /// Since 1.1 the Android plugin intercepts presses itself —
-/// predictive-back callback on API 33+, key-event interception
-/// below that — so there is no `MainActivity` edit:
+/// predictive-back callback on API 33+, key-event fallback when
+/// predictive back is off and below API 33 — so there is no
+/// `MainActivity` edit:
 ///
 /// ```dart
 /// final rootNavigatorKey = GlobalKey<NavigatorState>();

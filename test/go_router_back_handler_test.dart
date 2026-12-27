@@ -116,6 +116,128 @@ void main() {
     expect(find.text('home'), findsOneWidget);
   });
 
+  testWidgets('open drawer on a root route closes first', (tester) async {
+    final key = GlobalKey<NavigatorState>();
+    final scaffoldKey = GlobalKey<ScaffoldState>();
+    GoRouterBackHandler.initialize(
+      navigatorKey: key,
+      rootRoutes: ['/home'],
+    );
+    await tester.pumpWidget(
+      MaterialApp.router(
+        routerConfig: GoRouter(
+          navigatorKey: key,
+          initialLocation: '/home',
+          routes: [
+            GoRoute(
+              path: '/home',
+              builder: (_, __) => Scaffold(
+                key: scaffoldKey,
+                drawer: const Drawer(child: Text('drawer body')),
+                body: const Text('home'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    scaffoldKey.currentState!.openDrawer();
+    await tester.pumpAndSettle();
+    expect(find.text('drawer body'), findsOneWidget);
+
+    final decision = await GoRouterBackHandler.handleBack();
+    await tester.pumpAndSettle();
+    expect(decision, BackDecision.modalClosed);
+    expect(find.text('drawer body'), findsNothing);
+    expect(find.text('home'), findsOneWidget);
+  });
+
+  testWidgets('persistent bottom sheet on a root route closes first',
+      (tester) async {
+    final key = GlobalKey<NavigatorState>();
+    final scaffoldKey = GlobalKey<ScaffoldState>();
+    GoRouterBackHandler.initialize(
+      navigatorKey: key,
+      rootRoutes: ['/home'],
+    );
+    await tester.pumpWidget(
+      MaterialApp.router(
+        routerConfig: GoRouter(
+          navigatorKey: key,
+          initialLocation: '/home',
+          routes: [
+            GoRoute(
+              path: '/home',
+              builder: (_, __) => Scaffold(
+                key: scaffoldKey,
+                body: const Text('home'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    scaffoldKey.currentState!.showBottomSheet(
+      (_) => const SizedBox(height: 120, child: Text('sheet body')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('sheet body'), findsOneWidget);
+
+    final decision = await GoRouterBackHandler.handleBack();
+    await tester.pumpAndSettle();
+    expect(decision, BackDecision.modalClosed);
+    expect(find.text('sheet body'), findsNothing);
+    expect(find.text('home'), findsOneWidget);
+  });
+
+  testWidgets('dialog with PopScope(canPop: false) is not forced closed',
+      (tester) async {
+    final key = GlobalKey<NavigatorState>();
+    GoRouterBackHandler.initialize(
+      navigatorKey: key,
+      rootRoutes: ['/home'],
+    );
+    await tester.pumpWidget(_app(key, '/home'));
+    final context = key.currentContext!;
+    unawaited(showDialog<void>(
+      context: context,
+      builder: (_) => const PopScope(
+        canPop: false,
+        child: AlertDialog(content: Text('guarded dialog')),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('guarded dialog'), findsOneWidget);
+
+    final decision = await GoRouterBackHandler.handleBack();
+    await tester.pumpAndSettle();
+    expect(decision, BackDecision.guardVetoed);
+    expect(find.text('guarded dialog'), findsOneWidget);
+    expect(find.text('home'), findsOneWidget);
+  });
+
+  testWidgets('exit dialog labels are localizable in dark theme',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: Scaffold(
+          body: DefaultExitDialog(
+            title: 'Exit App?',
+            message: 'Are you sure?',
+            cancelLabel: 'Stay',
+            exitLabel: 'Leave',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Stay'), findsOneWidget);
+    expect(find.text('Leave'), findsOneWidget);
+    expect(find.text('Cancel'), findsNothing);
+    expect(find.text('Exit'), findsNothing);
+  });
+
   testWidgets('real stack pops before hierarchy go()', (tester) async {
     final key = GlobalKey<NavigatorState>();
     GoRouterBackHandler.initialize(
